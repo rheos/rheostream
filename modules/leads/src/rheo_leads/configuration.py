@@ -82,6 +82,44 @@ JOBFEED_SETTINGS: Final = (
         explicit_per_workspace=False,
         default="",
     ),
+    # A job still in Review this many days after it was posted moves to Expired
+    # (#653); saved and invited jobs, and jobs with a proposal or a pending
+    # follow-up, are exempt. 0 turns the age rule off.
+    KeySpec(
+        key="leads.jobfeed.expire_after_days",
+        type=ValueType.INT,
+        scope=Scope.WORKSPACE,
+        floor=None,
+        explicit_per_workspace=False,
+        default=5,
+        minimum=0,
+        maximum=365,
+    ),
+    # The detail reads this deployment lets one account spend per UTC day: below
+    # the provider's own limit (about 400 since Nov 6 2026), for headroom. Each run
+    # spends what is left, after a reserve for the
+    # day's remaining runs, checking whether open jobs are still open. 0 turns the
+    # check off.
+    KeySpec(
+        key="leads.jobfeed.daily_read_allowance",
+        type=ValueType.INT,
+        scope=Scope.DEPLOYMENT,
+        floor=None,
+        explicit_per_workspace=False,
+        default=360,
+        minimum=0,
+        maximum=10000,
+    ),
+    KeySpec(
+        key="leads.jobfeed.reads_reserved_per_run",
+        type=ValueType.INT,
+        scope=Scope.DEPLOYMENT,
+        floor=None,
+        explicit_per_workspace=False,
+        default=25,
+        minimum=0,
+        maximum=1000,
+    ),
 )
 # Job scoring: the model the scorer asks (empty leaves the CLI's default), and how
 # many jobs one sweep scores before a follow-up sweep takes over.
