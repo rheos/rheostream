@@ -50,7 +50,7 @@ def reads_today(uow: UnitOfWork, now: datetime) -> int:
     return int(total)
 
 
-def _value(target: str) -> Any:
+def field_value(target: str) -> Any:
     state = p.opportunity_field_state
     return (
         select(state.c.value_text)
@@ -64,10 +64,10 @@ def _value(target: str) -> Any:
     )
 
 
-def _flag(target: str) -> Any:
+def flag_set(target: str) -> Any:
     """The boolean field is set true. A missing field is NULL, and NOT (NULL OR
     false) would drop the row, so it reads as false."""
-    return func.coalesce(_value(target), "") == "true"
+    return func.coalesce(field_value(target), "") == "true"
 
 
 def exempt() -> Any:
@@ -77,8 +77,8 @@ def exempt() -> Any:
     o = p.opportunity
     followup, note = p.followup_reminder, p.opportunity_note
     return or_(
-        _flag(INVITED),
-        _flag(APPLIED),
+        flag_set(INVITED),
+        flag_set(APPLIED),
         exists().where(proposals.job_proposal.c.opportunity_id == o.c.id),
         exists().where(
             followup.c.opportunity_id == o.c.id, followup.c.state == "pending"
@@ -146,12 +146,11 @@ def check_candidates(
                 is_saved,
                 # Qualified never ages out, so only a check can find it closed.
                 o.c.stage_id == "qualified",
+                # Not aged yet: posted or arrived within the window (see
+                # expire.aged, which needs both past it).
                 posted.c.value_text >= cutoff.isoformat(),
-                and_(
-                    posted.c.value_text.is_(None),
-                    o.c.created_at
-                    >= datetime.combine(cutoff, datetime.min.time(), tzinfo=UTC),
-                ),
+                o.c.created_at
+                >= datetime.combine(cutoff, datetime.min.time(), tzinfo=UTC),
             )
         )
     skipped = sorted(set(skip))

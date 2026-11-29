@@ -172,6 +172,8 @@ CHECKS_LOG: Final = (
 )
 EXPIRE_LOG: Final = "leads_jobfeed_expired closed=%d refused=%d aged=%d skipped=%d"
 EXPIRE_FAILED_LOG: Final = "leads_jobfeed_expire_failed %s"
+EXPIRE_FAILED: Final = "expire:failed"
+"""The run-history reason when the expiry step failed and was rolled back."""
 TOOLS_LOG: Final = "jobfeed_tools outcome=%s pages=%d count=%d skipped=%d tools=%s"
 INTERNAL_ERROR: Final = "internal_error"
 INTERNAL_ERROR_LOG: Final = "jobfeed_internal_error %s"
@@ -639,7 +641,7 @@ def _deliver_and_report(
         refused=collected.refused,
         attempted=collected.attempted,
     )
-    _expire(uow, token, run)
+    expired = _expire(uow, token, run)
     report = RunReport(
         fetched=collected.fetched,
         imported=delivered.imported,
@@ -659,15 +661,18 @@ def _deliver_and_report(
         now=now,
         outcome="partial" if partial else "completed",
         report=report,
-        read_failures=collected.read_failures,
+        read_failures=collected.read_failures
+        if expired
+        else {**collected.read_failures, EXPIRE_FAILED: 1},
     )
 
 
-def _expire(uow: HandlerUnitOfWork, token: CancellationToken, run: _Run) -> None:
+def _expire(uow: HandlerUnitOfWork, token: CancellationToken, run: _Run) -> bool:
     """Move gone and stale jobs to Expired (#653) on the run's transaction, as the
     connection, after its deliveries. Each move has its own savepoint, and so does
     the whole step: an unexpected failure here is logged and costs this step only,
-    never the run's deliveries, checks or history row."""
+    never the run's deliveries, checks or history row, whose reasons then carry
+    :data:`EXPIRE_FAILED`. Returns whether the step ran."""
     try:
         with uow.connection.begin_nested():
             result = expire_jobs(
@@ -681,8 +686,9 @@ def _expire(uow: HandlerUnitOfWork, token: CancellationToken, run: _Run) -> None
         raise
     except Exception as error:
         _log.warning(EXPIRE_FAILED_LOG, type(error).__name__)
-        return
+        return False
     _log.info(EXPIRE_LOG, result.closed, result.refused, result.aged, result.skipped)
+    return True
 
 
 def _select(run: _Run, accounts: Sequence[Account]) -> str | Transient | None:

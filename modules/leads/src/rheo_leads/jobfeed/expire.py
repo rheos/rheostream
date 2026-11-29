@@ -21,8 +21,10 @@ Three reasons, checked in this order:
     after it arrived when no posting date is known. Saved jobs are exempt: they are
     checked live instead.
 
-Never moved, for any reason: an invited job, a job with a proposal, and a job with
-a pending follow-up. A job on an older preset version without the stage is skipped.
+Never moved, for any reason (:func:`~rheo_leads.jobfeed.checks.exempt`): an invited
+job, a job marked applied, a job with a proposal, a pending follow-up or a handoff,
+and a job a person reopened from Expired. A job whose preset version has no move to
+the stage is not picked.
 """
 
 import hashlib
@@ -48,9 +50,9 @@ from rheo_leads.jobfeed.checks import (
     POSTED_ON,
     POSTING_ID,
     SAVED,
-    _flag,
-    _value,
     exempt,
+    field_value,
+    flag_set,
 )
 from rheo_leads.references import ref
 from rheo_leads.storage import jobfeed as j
@@ -118,7 +120,9 @@ def _chosen(uow: UnitOfWork, conditions: list[Any], limit: int) -> list[dict[str
     return [
         dict(row)
         for row in uow.connection.execute(
-            select(o.c.id, o.c.revision, o.c.created_at, _value(POSTED_ON).label("on"))
+            select(
+                o.c.id, o.c.revision, o.c.created_at, field_value(POSTED_ON).label("on")
+            )
             .where(*conditions)
             .order_by(o.c.created_at, o.c.id)
             .limit(limit)
@@ -155,7 +159,7 @@ def aged(now: datetime, days: int) -> list[Any]:
     """Posted and arrived more than ``days`` days before ``now``'s UTC day, so a job
     that arrives already old (pasted, or found late) still gets ``days`` days."""
     cutoff = now.astimezone(UTC).date() - timedelta(days=days)
-    posted = _value(POSTED_ON)
+    posted = field_value(POSTED_ON)
     return [
         or_(posted.is_(None), posted < cutoff.isoformat()),
         p.opportunity.c.created_at
@@ -191,7 +195,9 @@ def expire_jobs(
         ),
     ]
     if days > 0:
-        plans.append(("aged", [*_open(("review",)), ~_flag(SAVED), *aged(now, days)]))
+        plans.append(
+            ("aged", [*_open(("review",)), ~flag_set(SAVED), *aged(now, days)])
+        )
     counts: dict[str, int] = {"closed": 0, "refused": 0, "aged": 0, "skipped": 0}
     done: set[Any] = set()
     for reason, conditions in plans:
