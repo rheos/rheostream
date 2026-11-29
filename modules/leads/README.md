@@ -225,18 +225,22 @@ through an ordinary transition with a note saying why:
   deleted. A single refusal proves nothing: the provider's per-account throttle answers
   the same way. Review or Qualified.
 - **Aged.** Still in Review more than `leads.jobfeed.expire_after_days` days (default
-  5; 0 turns it off) after it was posted, or after it arrived when no posting date is
-  known. Saved jobs are exempt; they are checked instead.
+  5; 0 turns it off) after it was posted and after it arrived in Leads, so a job that
+  arrives already old still gets its days. Saved jobs are exempt; they are checked
+  instead. Qualified jobs never age out.
 
-Invited jobs, jobs with a proposal and jobs with a pending follow-up are never moved.
-To find closed jobs, each run spends the detail reads the day has left on checks: the
-deployment's `leads.jobfeed.daily_read_allowance` (default 400, the provider's limit;
-0 turns the checks off), less what today's runs already read, less
-`leads.jobfeed.reads_reserved_per_run` (default 25) for each run still to come before
-00:00 UTC. A check reads a Review or Qualified job that is saved or younger than the
-age limit, longest unchecked first, at most once a day, and stops at the first
-refusal. A job a search lists counts as checked without a read. The checks' reads
-count in the run's detail reads.
+Never moved by any rule: invited jobs, jobs marked applied (on the job site or through
+a proposal here), jobs with a pending follow-up, jobs handed off, and jobs a person
+reopened from Expired. To find closed jobs, each run spends the detail reads the day
+has left on checks: the deployment's `leads.jobfeed.daily_read_allowance` (default
+360, below the provider's limit of about 400; 0 turns the checks off), less what
+today's runs already read, less `leads.jobfeed.reads_reserved_per_run` (default 25)
+for each run still to come before 00:00 UTC. A check reads a Review job that is saved
+or younger than the age limit, or any Qualified job, longest unchecked first, at most
+once a day, and stops at the first refusal; a refusal within 25 reads of the
+allowance never counts. A job a search lists counts as checked without a read, and an
+open answer clears an earlier closed one. The checks' reads count in the run's detail
+reads.
 
 **Connections.** Open **Connections** in Leads. Before a connection exists, the Job
 feed block offers **Connect job feed** with a choice of Job search pipeline. Connecting

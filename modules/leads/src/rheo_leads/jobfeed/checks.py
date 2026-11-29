@@ -9,16 +9,17 @@ so a posting this connection never delivered is never checked.
 
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
-from typing import Final
+from typing import Any, Final
 from uuid import UUID
 
 from rheo_core.refs.resolver import UnitOfWork
-from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy import and_, case, exists, func, or_, select, update
 from sqlalchemy.orm import aliased
 
 from rheo_leads.pipeline_common import JOBSEARCH_PRESET_ID
 from rheo_leads.storage import jobfeed as j
 from rheo_leads.storage import pipeline as p
+from rheo_leads.storage import proposals
 
 CHECK_AGAIN_AFTER: Final = timedelta(hours=20)
 """A posting checked more recently than this is not checked again: once a day."""
@@ -27,6 +28,9 @@ CHECK_STAGES: Final = ("review", "qualified")
 POSTING_ID: Final = "ext.jobsearch.posting_id"
 SAVED: Final = "ext.jobsearch.saved"
 POSTED_ON: Final = "ext.jobsearch.posted_on"
+INVITED: Final = "ext.jobsearch.invited"
+APPLIED: Final = "ext.jobsearch.applied"
+EXPIRED_STAGE: Final = "expired"
 
 
 def utc_day(now: datetime) -> date:
@@ -44,6 +48,46 @@ def reads_today(uow: UnitOfWork, now: datetime) -> int:
         )
     ).scalar_one()
     return int(total)
+
+
+def _value(target: str) -> Any:
+    state = p.opportunity_field_state
+    return (
+        select(state.c.value_text)
+        .where(
+            state.c.opportunity_id == p.opportunity.c.id,
+            state.c.target == target,
+            state.c.value_kind == "value",
+            state.c.orphaned.is_(False),
+        )
+        .scalar_subquery()
+    )
+
+
+def _flag(target: str) -> Any:
+    """The boolean field is set true. A missing field is NULL, and NOT (NULL OR
+    false) would drop the row, so it reads as false."""
+    return func.coalesce(_value(target), "") == "true"
+
+
+def exempt() -> Any:
+    """Never moved by any rule: invited, applied (on the job site or through a
+    proposal here), with a pending follow-up, handed off, or expired before and then
+    reopened by a person (an expiry always leaves a note on the stage)."""
+    o = p.opportunity
+    followup, note = p.followup_reminder, p.opportunity_note
+    return or_(
+        _flag(INVITED),
+        _flag(APPLIED),
+        exists().where(proposals.job_proposal.c.opportunity_id == o.c.id),
+        exists().where(
+            followup.c.opportunity_id == o.c.id, followup.c.state == "pending"
+        ),
+        exists().where(p.handoff.c.opportunity_id == o.c.id),
+        exists().where(
+            note.c.opportunity_id == o.c.id, note.c.stage_id == EXPIRED_STAGE
+        ),
+    )
 
 
 def _field(target: str):  # type: ignore[no-untyped-def]
@@ -70,8 +114,10 @@ def check_candidates(
     A candidate is an open Job search opportunity in Review or Qualified whose
     posting this connection delivered, not seen closed, not checked in the last
     :data:`CHECK_AGAIN_AFTER`, and either saved or posted within ``window_days``
-    (older ones expire by age, without a read). ``window_days`` 0 puts no age bound
-    on them. ``skip`` holds postings this run already read or saw listed.
+    (older ones expire by age, without a read), or in Qualified, which never ages
+    out. Exempt jobs (:func:`exempt`) are left out: no rule would move them.
+    ``window_days`` 0 puts no age bound on them. ``skip`` holds postings this run
+    already read or saw listed.
     """
     if limit <= 0:
         return []
@@ -84,6 +130,8 @@ def check_candidates(
         o.c.preset_id == JOBSEARCH_PRESET_ID,
         o.c.stage_id.in_(CHECK_STAGES),
         o.c.disposition_outcome.is_(None),
+        # A job no rule would move is not worth a read.
+        ~exempt(),
         posting.c.closed_at.is_(None),
         or_(
             posting.c.checked_at.is_(None),
@@ -96,6 +144,8 @@ def check_candidates(
         conditions.append(
             or_(
                 is_saved,
+                # Qualified never ages out, so only a check can find it closed.
+                o.c.stage_id == "qualified",
                 posted.c.value_text >= cutoff.isoformat(),
                 and_(
                     posted.c.value_text.is_(None),
@@ -141,11 +191,14 @@ def record_checks(
     opened: Iterable[str] = (),
     closed: Iterable[str] = (),
     refused: Iterable[str] = (),
+    attempted: Iterable[str] = (),
 ) -> None:
     """What a run learned, on the caller's transaction. Every answer stamps
-    ``checked_at``. An open or closed one clears the refusal count, and a closed one
-    also stamps ``closed_at``; a refusal counts once per UTC day. Rows the
-    connection does not hold are left alone."""
+    ``checked_at``. An open one clears the refusal count and ``closed_at`` (a
+    reposted or reopened job); a closed one stamps ``closed_at``; a refusal counts
+    once per UTC day. ``attempted`` are reads that said nothing (no state, or a
+    refusal that cannot count): they are only stamped, so they go to the back of the
+    line. Rows the connection does not hold are left alone."""
     posting = j.jobfeed_posting
     mine = posting.c.connection_id == connection_id
     opened_ids, closed_ids = sorted(set(opened)), sorted(set(closed))
@@ -154,7 +207,7 @@ def record_checks(
         uow.connection.execute(
             update(posting)
             .where(mine, posting.c.posting_id.in_(opened_ids))
-            .values(checked_at=now, refused_days=0, refused_on=None)
+            .values(checked_at=now, closed_at=None, refused_days=0, refused_on=None)
         )
     if closed_ids:
         uow.connection.execute(
@@ -166,6 +219,15 @@ def record_checks(
                 refused_days=0,
                 refused_on=None,
             )
+        )
+    attempted_ids = sorted(
+        set(attempted) - set(opened_ids) - set(closed_ids) - set(refused_ids)
+    )
+    if attempted_ids:
+        uow.connection.execute(
+            update(posting)
+            .where(mine, posting.c.posting_id.in_(attempted_ids))
+            .values(checked_at=now)
         )
     if refused_ids:
         today = utc_day(now)

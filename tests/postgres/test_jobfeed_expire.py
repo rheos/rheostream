@@ -4,7 +4,7 @@ closed, refused for days, or stale moves to Expired.
 Every test runs real collector runs through a tick and a worker visit against the
 fake MCP server, with a daily read allowance so the checks are on."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +27,9 @@ from rheo_leads.jobfeed.expire import ExpireResult, expire_jobs
 from rheo_leads.references import ref
 from rheo_leads.storage import jobfeed as jf
 from rheo_leads.storage import pipeline as p
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from postgres.test_jobfeed_delivery import opportunities
+from postgres.test_jobfeed_delivery import opportunities, states
 from postgres.test_jobfeed_run import (
     JOB_HOST,
     collected,
@@ -201,42 +201,86 @@ def test_a_refusal_with_no_good_read_first_does_not_count(
     assert posting_state(c, "~02905")["refused_days"] == 0
 
 
-def test_a_stale_job_expires_unless_saved_or_invited(
+def arrived(intake: Intake, posting_id: str, at: datetime) -> None:
+    """Backdate the opportunity's arrival, which the age rule also needs past."""
+    identifier = job(intake, posting_id)["id"]
+    with open_unit_of_work(intake.ctx) as uow:
+        uow.connection.execute(
+            update(p.opportunity)
+            .where(p.opportunity.c.id == identifier)
+            .values(created_at=at)
+        )
+        uow.commit()
+
+
+def test_a_stale_job_expires_unless_saved_invited_or_applied(
     intake: Intake,
     served: FakeAuthorizationServer,
     clock: FakeClock,
     mcp: FakeMcpServer,
 ) -> None:
     c = connected_collector(intake, served)
-    today = datetime.now(UTC)
-    old, fresh = today - timedelta(days=9), today - timedelta(days=2)
-    mcp.feeds = {"best_match": [[dated(911, old), dated(912, fresh), dated(913, old)]]}
+    old, fresh = clock.now() - timedelta(days=9), clock.now() - timedelta(days=2)
+    rows = [dated(911, old), dated(912, fresh), dated(913, old), dated(915, old)]
+    mcp.feeds = {"best_match": [rows]}
     mcp.invitations = [invitation_row(914)]
     mcp.saved = [saved_row(913)]
     collected(c, clock)
-    # Intake makes the opportunities after the run, so the next run ages them out.
-    assert job(intake, "~02911")["stage_id"] == "review"
+    for number in (911, 912, 913, 914, 915):
+        arrived(intake, f"~02{number}", old)
+    # Applied to on the job site, as a later sighting records it.
+    identifier = job(intake, "~02915")["id"]
+    with open_unit_of_work(intake.ctx) as uow:
+        uow.connection.execute(
+            update(p.opportunity_field_state)
+            .where(
+                p.opportunity_field_state.c.opportunity_id == identifier,
+                p.opportunity_field_state.c.target == "ext.jobsearch.applied",
+            )
+            .values(value_text="true")
+        )
+        uow.commit()
+    assert states(intake, "~02915")["ext.jobsearch.applied"] == "true"
+    mcp.feeds = {}
     collected(c, clock, hours=2)
-    aged = job(intake, "~02911")
-    assert aged["stage_id"] == "expired"
+    assert job(intake, "~02911")["stage_id"] == "expired"
+    on = old.date().isoformat()
     assert notes(intake, "~02911") == [
-        f"Expired: posted {old.date().isoformat()}, more than 5 days ago."
+        f"Expired: posted {on} and in Leads since {on}, both more than 5 days ago."
     ]
     assert job(intake, "~02912")["stage_id"] == "review"
     # Saved: checked live instead of aged out.
     assert job(intake, "~02913")["stage_id"] == "review"
     assert job(intake, "~02914")["stage_id"] == "review"
+    assert job(intake, "~02915")["stage_id"] == "review"
 
 
-def test_a_reopened_expired_job_goes_back_to_review(
+def test_an_old_job_that_just_arrived_gets_its_days(
     intake: Intake,
     served: FakeAuthorizationServer,
     clock: FakeClock,
     mcp: FakeMcpServer,
 ) -> None:
     c = connected_collector(intake, served)
-    mcp.feeds = {"best_match": [[dated(921, datetime.now(UTC) - timedelta(days=30))]]}
+    mcp.feeds = {"best_match": [[dated(916, clock.now() - timedelta(days=9))]]}
     collected(c, clock)
+    arrived(intake, "~02916", clock.now() - timedelta(days=1))
+    collected(c, clock, hours=2)
+    assert job(intake, "~02916")["stage_id"] == "review"
+
+
+def test_a_reopened_job_stays_open(
+    intake: Intake,
+    served: FakeAuthorizationServer,
+    clock: FakeClock,
+    mcp: FakeMcpServer,
+) -> None:
+    c = connected_collector(intake, served)
+    old = clock.now() - timedelta(days=30)
+    mcp.feeds = {"best_match": [[dated(921, old)]]}
+    collected(c, clock)
+    arrived(intake, "~02921", old)
+    mcp.feeds = {}
     collected(c, clock, hours=2)
     row = job(intake, "~02921")
     assert row["stage_id"] == "expired"
@@ -247,7 +291,53 @@ def test_a_reopened_expired_job_goes_back_to_review(
         to_stage_id="review",
     )
     assert outcome.ok, outcome
-    assert job(intake, "~02921")["disposition_outcome"] is None
+    # The next runs leave a job a person reopened alone.
+    collected(c, clock, hours=2)
+    collected(c, clock, hours=DAY)
+    reopened = job(intake, "~02921")
+    assert (reopened["stage_id"], reopened["disposition_outcome"]) == ("review", None)
+
+
+def test_a_closed_job_seen_open_again_is_no_longer_closed(
+    intake: Intake,
+    served: FakeAuthorizationServer,
+    clock: FakeClock,
+    mcp: FakeMcpServer,
+) -> None:
+    c = connected_collector(intake, served)
+    mcp.feeds = {"best_match": [[feed_row(922)]]}
+    collected(c, clock)
+    with open_unit_of_work(c.owner) as uow:
+        uow.connection.execute(
+            update(jf.jobfeed_posting)
+            .where(jf.jobfeed_posting.c.posting_id == "~02922")
+            .values(closed_at=clock.now(), refused_days=1)
+        )
+        uow.commit()
+    collected(c, clock, hours=2)
+    state = posting_state(c, "~02922")
+    assert (state["closed_at"], state["refused_days"]) == (None, 0)
+
+
+def test_a_read_that_says_nothing_waits_its_turn(
+    intake: Intake,
+    served: FakeAuthorizationServer,
+    clock: FakeClock,
+    mcp: FakeMcpServer,
+) -> None:
+    c = connected_collector(intake, served)
+    mcp.feeds = {"best_match": [[feed_row(923), feed_row(924)]]}
+    collected(c, clock)
+    mcp.feeds = {}
+    # No state on ~02923, a refusal on ~02924 with nothing good before it.
+    mcp.details = {"~02923": detail_document(), "~02924": REFUSED}
+    collected(c, clock, hours=DAY)
+    first = posting_state(c, "~02923")["checked_at"]
+    assert first is not None and posting_state(c, "~02924")["refused_days"] == 0
+    # Both were stamped, so the next run within the day reads neither.
+    before = len(gets(mcp))
+    collected(c, clock, hours=2)
+    assert len(gets(mcp)) == before
 
 
 def test_one_run_moves_at_most_its_limit(
@@ -261,9 +351,11 @@ def test_one_run_moves_at_most_its_limit(
 
     monkeypatch.setattr(run_module, "EXPIRE_LIMIT", 2)
     c = connected_collector(intake, served)
-    old = datetime.now(UTC) - timedelta(days=20)
+    old = clock.now() - timedelta(days=20)
     mcp.feeds = {"best_match": [[dated(n, old) for n in (931, 932, 933)]]}
     collected(c, clock)
+    for n in (931, 932, 933):
+        arrived(intake, f"~02{n}", old)
     mcp.feeds = {}
     collected(c, clock, hours=2)
     stages = [job(intake, f"~02{n}")["stage_id"] for n in (931, 932, 933)]
@@ -276,4 +368,4 @@ def test_one_run_moves_at_most_its_limit(
     )
     assert not isinstance(ctx, Refusal)
     with open_unit_of_work(intake.ctx) as uow:
-        assert expire_jobs(ctx, uow, limit=10) == ExpireResult()
+        assert expire_jobs(ctx, uow, now=clock.now(), limit=10) == ExpireResult()

@@ -69,6 +69,9 @@ class SweepResult:
     closed: frozenset[str] = frozenset()
     refused: frozenset[str] = frozenset()
     """Postings refused after another read in the run succeeded."""
+    attempted: frozenset[str] = frozenset()
+    """Postings read with nothing learned: no state, or a refusal that cannot
+    count. The caller stamps them checked so they wait their turn again."""
     unknown: int = 0
     """Successful reads that carried no state."""
     stop: str | None = None
@@ -84,17 +87,20 @@ def sweep(
     budget: int,
     deadline: float,
     read_ok_before: bool,
+    countable: int | None = None,
 ) -> SweepResult:
     """One ``get`` per candidate posting id, at most ``budget``, in order.
 
     ``read_ok_before`` says whether a detail read earlier in this run succeeded.
     A terminal failure (a refused credential) is raised; any other failure stops
     the sweep. A refusal counts against its posting only once some read in the run
-    had succeeded.
+    had succeeded, and only within the first ``countable`` reads (``None``: all),
+    since a refusal near the daily allowance is more likely the allowance itself.
     """
     opened: set[str] = set()
     closed: set[str] = set()
     refused: set[str] = set()
+    attempted: set[str] = set()
     reads = unknown = 0
     succeeded = read_ok_before
     for posting_id in candidates[: max(0, budget)]:
@@ -108,6 +114,7 @@ def sweep(
                 frozenset(opened),
                 frozenset(closed),
                 frozenset(refused),
+                frozenset(attempted),
                 unknown,
                 cut=True,
             )
@@ -119,13 +126,17 @@ def sweep(
                 failure.code == "tool_error"
                 and failure.tool_code in REFUSAL_CODES
                 and succeeded
+                and (countable is None or reads <= countable)
             ):
                 refused.add(posting_id)
+            else:
+                attempted.add(posting_id)
             return SweepResult(
                 reads,
                 frozenset(opened),
                 frozenset(closed),
                 frozenset(refused),
+                frozenset(attempted),
                 unknown,
                 f"{SWEEP_STOP_PREFIX}:{read_failure_reason(failure)}",
             )
@@ -133,9 +144,15 @@ def sweep(
         state = posting_state(detail)
         if state is None:
             unknown += 1
+            attempted.add(posting_id)
             continue
         succeeded = True
         (closed if state == "closed" else opened).add(posting_id)
     return SweepResult(
-        reads, frozenset(opened), frozenset(closed), frozenset(refused), unknown
+        reads,
+        frozenset(opened),
+        frozenset(closed),
+        frozenset(refused),
+        frozenset(attempted),
+        unknown,
     )

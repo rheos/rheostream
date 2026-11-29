@@ -25,31 +25,44 @@ Never moved, for any reason: an invited job, a job with a proposal, and a job wi
 a pending follow-up. A job on an older preset version without the stage is skipped.
 """
 
+import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
 
-from rheo_contracts import StaleRecord, WorkspaceContext
+from rheo_contracts import SafetyClass, StaleRecord, WorkspaceContext
+from rheo_core.audit.records import insert_audit_record
 from rheo_core.operations.refusals import OperationRefused
 from rheo_core.refs.resolver import UnitOfWork
 from rheo_core.settings import resolve
 from rheo_core.settings.storage_source import TransactionBoundOverrideSource
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import exists, or_, select
 
 from rheo_leads import pipeline_common as h
 from rheo_leads import pipeline_contracts as c
 from rheo_leads import pipeline_service as s
-from rheo_leads.jobfeed.checks import CHECK_STAGES, POSTED_ON, POSTING_ID, SAVED
+from rheo_leads.jobfeed.checks import (
+    CHECK_STAGES,
+    EXPIRED_STAGE,
+    POSTED_ON,
+    POSTING_ID,
+    SAVED,
+    _flag,
+    _value,
+    exempt,
+)
 from rheo_leads.references import ref
 from rheo_leads.storage import jobfeed as j
 from rheo_leads.storage import pipeline as p
-from rheo_leads.storage import proposals
 
-EXPIRED_STAGE: Final = "expired"
 AGE_KEY: Final = "leads.jobfeed.expire_after_days"
 REFUSED_DAYS: Final = 3
-INVITED: Final = "ext.jobsearch.invited"
 DEFAULT_LIMIT: Final = 400
+AUDIT_NAME: Final = "leads.jobfeed.expired"
+"""The audit operation name of one job the collector moved to Expired."""
+CHECKPOINT_EVERY: Final = 25
+_EMPTY_REQUEST_DIGEST: Final = hashlib.sha256(b"{}").digest()
 
 Reason = Literal["closed", "refused", "aged"]
 
@@ -63,41 +76,21 @@ class ExpireResult:
     """Chosen but not moved: changed meanwhile, or no move to the stage."""
 
 
-def _value(target: str) -> Any:
-    state = p.opportunity_field_state
-    return (
-        select(state.c.value_text)
-        .where(
-            state.c.opportunity_id == p.opportunity.c.id,
-            state.c.target == target,
-            state.c.value_kind == "value",
-            state.c.orphaned.is_(False),
-        )
-        .scalar_subquery()
-    )
-
-
-def _exempt() -> Any:
-    """Invited, with a proposal, or with a pending follow-up."""
-    o = p.opportunity
-    followup = p.followup_reminder
-    # coalesce: a missing flag is NULL, and NOT (NULL OR false) would drop the row.
-    return or_(
-        func.coalesce(_value(INVITED), "") == "true",
-        exists().where(proposals.job_proposal.c.opportunity_id == o.c.id),
-        exists().where(
-            followup.c.opportunity_id == o.c.id, followup.c.state == "pending"
-        ),
-    )
-
-
 def _open(stages: tuple[str, ...]) -> list[Any]:
-    o = p.opportunity
+    """Open Job search opportunities in ``stages`` whose pinned preset version can
+    move to the stage, and not exempt."""
+    o, move = p.opportunity, p.preset_transition
     return [
         o.c.preset_id == h.JOBSEARCH_PRESET_ID,
         o.c.stage_id.in_(stages),
         o.c.disposition_outcome.is_(None),
-        ~_exempt(),
+        exists().where(
+            move.c.preset_id == o.c.preset_id,
+            move.c.version == o.c.preset_version,
+            move.c.from_stage_id == o.c.stage_id,
+            move.c.to_stage_id == EXPIRED_STAGE,
+        ),
+        ~exempt(),
     ]
 
 
@@ -141,8 +134,13 @@ def _note(reason: Reason, row: dict[str, Any], days: int) -> str:
             f"Expired: the job site refused this job's details on {REFUSED_DAYS} "
             "separate days, so it is most likely private or deleted."
         )
-    posted = row["on"] or row["created_at"].astimezone(UTC).date().isoformat()
-    return f"Expired: posted {posted}, more than {days} days ago."
+    arrived = row["created_at"].astimezone(UTC).date().isoformat()
+    if row["on"]:
+        return (
+            f"Expired: posted {row['on']} and in Leads since {arrived}, both more "
+            f"than {days} days ago."
+        )
+    return f"Expired: in Leads since {arrived}, more than {days} days ago."
 
 
 def _age_days(ctx: WorkspaceContext, uow: UnitOfWork) -> int:
@@ -153,13 +151,29 @@ def _age_days(ctx: WorkspaceContext, uow: UnitOfWork) -> int:
     return settings.get_int(AGE_KEY)
 
 
+def aged(now: datetime, days: int) -> list[Any]:
+    """Posted and arrived more than ``days`` days before ``now``'s UTC day, so a job
+    that arrives already old (pasted, or found late) still gets ``days`` days."""
+    cutoff = now.astimezone(UTC).date() - timedelta(days=days)
+    posted = _value(POSTED_ON)
+    return [
+        or_(posted.is_(None), posted < cutoff.isoformat()),
+        p.opportunity.c.created_at
+        < datetime.combine(cutoff, datetime.min.time(), tzinfo=UTC),
+    ]
+
+
 def expire_jobs(
-    ctx: WorkspaceContext, uow: UnitOfWork, *, limit: int = DEFAULT_LIMIT
+    ctx: WorkspaceContext,
+    uow: UnitOfWork,
+    *,
+    now: datetime,
+    limit: int = DEFAULT_LIMIT,
+    checkpoint: Callable[[], None] = lambda: None,
 ) -> ExpireResult:
-    """Move up to ``limit`` jobs, on the caller's transaction (module docstring)."""
+    """Move up to ``limit`` jobs, on the caller's transaction (module docstring).
+    ``checkpoint`` is called every few moves, to keep the caller's lease."""
     h.lock(uow)
-    now = h.now()
-    today = now.astimezone(UTC).date()
     days = _age_days(ctx, uow)
     posting = j.jobfeed_posting
     o = p.opportunity
@@ -177,44 +191,30 @@ def expire_jobs(
         ),
     ]
     if days > 0:
-        cutoff = today - timedelta(days=days)
-        posted = _value(POSTED_ON)
-        plans.append(
-            (
-                "aged",
-                [
-                    *_open(("review",)),
-                    func.coalesce(_value(SAVED), "") != "true",
-                    or_(
-                        posted < cutoff.isoformat(),
-                        and_(
-                            posted.is_(None),
-                            o.c.created_at
-                            < datetime.combine(cutoff, datetime.min.time(), tzinfo=UTC),
-                        ),
-                    ),
-                ],
-            )
-        )
+        plans.append(("aged", [*_open(("review",)), ~_flag(SAVED), *aged(now, days)]))
     counts: dict[str, int] = {"closed": 0, "refused": 0, "aged": 0, "skipped": 0}
-    left = limit
     done: set[Any] = set()
     for reason, conditions in plans:
         if done:
             conditions = [*conditions, o.c.id.not_in(sorted(done))]
-        for row in _chosen(uow, conditions, left):
+        for row in _chosen(uow, conditions, limit - len(done)):
             done.add(row["id"])
-            moved = _move(ctx, uow, row, _note(reason, row, days))
+            moved = _move(ctx, uow, row, _note(reason, row, days), now)
             counts[reason if moved else "skipped"] += 1
-        left = limit - len(done)
+            if len(done) % CHECKPOINT_EVERY == 0:
+                checkpoint()
     return ExpireResult(**counts)
 
 
 def _move(
-    ctx: WorkspaceContext, uow: UnitOfWork, row: dict[str, Any], note: str
+    ctx: WorkspaceContext,
+    uow: UnitOfWork,
+    row: dict[str, Any],
+    note: str,
+    now: datetime,
 ) -> bool:
-    """One ordinary transition into the stage, in a savepoint so a refused one
-    costs that job only."""
+    """One ordinary transition into the stage and its audit row, in a savepoint so
+    a refused one costs that job only."""
     model = c.TransitionInput.model_validate(
         {
             "ref": ref("opportunity", row["id"]),
@@ -226,6 +226,19 @@ def _move(
     try:
         with uow.connection.begin_nested():
             s.transition(ctx, uow, model)
+            insert_audit_record(
+                uow.connection,
+                occurred_at=now,
+                actor_kind=ctx.actor.kind.value,
+                actor_id=ctx.actor.id,
+                entry=ctx.entry.value,
+                operation_name=AUDIT_NAME,
+                safety_class=SafetyClass.MUTATE.value,
+                operation_id=None,
+                subject_ref=ref("opportunity", row["id"]),
+                request_digest=_EMPTY_REQUEST_DIGEST,
+                outcome="succeeded",
+            )
     except (OperationRefused, StaleRecord):
         return False
     return True

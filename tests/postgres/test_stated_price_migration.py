@@ -41,9 +41,7 @@ FIELDS = {
 def rewind(i: Intake) -> None:
     with open_unit_of_work(i.ctx) as uow:
         undone = rewind_leads(uow.connection, PREVIOUS)
-        assert undone == (
-            HEAD, "0023_saved_jobs", "0022_reopen_closed_jobs", REVISION
-        )
+        assert undone == (HEAD, "0023_saved_jobs", "0022_reopen_closed_jobs", REVISION)
         uow.connection.execute(
             delete(module_schema_version).where(
                 module_schema_version.c.module_id == "leads",

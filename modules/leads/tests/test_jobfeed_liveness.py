@@ -163,3 +163,33 @@ def test_the_deadline_cuts_the_sweep_quietly() -> None:
 def test_a_refused_credential_is_raised() -> None:
     with pytest.raises(UpstreamFailure):
         run(Stub({"a": UpstreamFailure("unauthorized", terminal=True)}), ["a"])
+
+
+def test_reads_that_say_nothing_are_reported_as_attempted() -> None:
+    stub = Stub({"a": detail(None), "b": refusal()})
+    result = run(stub, ["a", "b"])
+    assert result.attempted == {"a", "b"} and not result.refused
+
+
+def test_a_refusal_past_the_countable_reads_is_only_attempted() -> None:
+    stub = Stub({"a": detail(), "b": detail(), "c": refusal()})
+    late = sweep(
+        cast(Upstream, stub),
+        ["a", "b", "c"],
+        "org",
+        budget=10,
+        deadline=1e9,
+        read_ok_before=False,
+        countable=2,
+    )
+    assert not late.refused and late.attempted == {"c"}
+    early = sweep(
+        cast(Upstream, Stub({"a": detail(), "c": refusal()})),
+        ["a", "c"],
+        "org",
+        budget=10,
+        deadline=1e9,
+        read_ok_before=False,
+        countable=2,
+    )
+    assert early.refused == {"c"}

@@ -783,13 +783,15 @@ RHEO__leads__jobfeed__list_tools=false
   waits inside that time before collecting), so against a slow provider the last
   detail reads of a full run can be cut for the deadline. Turn it on to see what a
   provider offers, or to match `tool_prefix` to its names, then turn it off.
-- `leads.jobfeed.daily_read_allowance` (default `400`, 0 to 10000) is how many detail
-  reads the provider allows one account per UTC day; each run spends what is left on
-  checking whether open jobs are still open. `0` turns the checks off.
+- `leads.jobfeed.daily_read_allowance` (default `360`, 0 to 10000) is how many detail
+  reads one account may spend per UTC day, kept below the provider's own limit (about
+  400) for headroom; each run spends what is left on checking whether open jobs are
+  still open. `0` turns the checks off.
   `leads.jobfeed.reads_reserved_per_run` (default `25`) is kept back for each run still
   to come before 00:00 UTC, so later runs keep reads for new postings.
 - `leads.jobfeed.expire_after_days` (workspace scope, default `5`, 0 to 365): a job
-  still in Review this many days after it was posted moves to Expired. `0` turns the
+  still in Review this many days after it was posted and after it arrived moves to
+  Expired. `0` turns the
   age rule off; closed and refused jobs still expire.
 - `leads.jobfeed.presets` (workspace scope, default empty) is a JSON array of the
   searches a run issues, replacing the three defaults (one Best Matches page, five

@@ -1771,6 +1771,7 @@ def test_jobsearch_preset_is_refused_until_the_capability_is_on(
         "hired",
         "lost",
         "passed",
+        "expired",
     ]
     with open_unit_of_work(intake.ctx) as uow:
         fields = (
@@ -1784,14 +1785,15 @@ def test_jobsearch_preset_is_refused_until_the_capability_is_on(
         )
     # Version 1 (16 fields), version 2 (the same plus ``invited``, from 0018) and
     # version 3 (plus the three stated-price fields, from 0021), version 4 (the
-    # same as 3, with the reopen moves, from 0022) and version 5 (plus ``saved``,
-    # from 0023).
+    # same as 3, with the reopen moves, from 0022), version 5 (plus ``saved``,
+    # from 0023) and version 6 (the same as 5, with the Expired stage, from 0024).
     assert (
-        "ext.jobsearch.posting_id" in fields and len(fields) == 16 + 17 + 20 + 20 + 21
+        "ext.jobsearch.posting_id" in fields
+        and len(fields) == 16 + 17 + 20 + 20 + 21 + 21
     )
-    assert fields.count("ext.jobsearch.invited") == 4
-    assert fields.count("ext.jobsearch.stated_price_unit") == 3
-    assert fields.count("ext.jobsearch.saved") == 1
+    assert fields.count("ext.jobsearch.invited") == 5
+    assert fields.count("ext.jobsearch.stated_price_unit") == 4
+    assert fields.count("ext.jobsearch.saved") == 2
 
     ok(intake, "core.settings.set", key="leads.capabilities.jobsearch", value=False)
     again = intake.call("leads.pipeline.create", name="Another", preset="job_search")

@@ -161,6 +161,9 @@ PRESETS_KEY: Final = "leads.jobfeed.presets"
 LIST_TOOLS_KEY: Final = "leads.jobfeed.list_tools"
 ALLOWANCE_KEY: Final = "leads.jobfeed.daily_read_allowance"
 RESERVE_KEY: Final = "leads.jobfeed.reads_reserved_per_run"
+REFUSAL_MARGIN: Final = 25
+"""Refusals within this many reads of the day's allowance are not counted against
+a posting: the account may be at its daily limit."""
 EXPIRE_LIMIT: Final = 400
 """The most jobs one run moves to Expired, so a backlog clears over a few runs."""
 CHECKS_LOG: Final = (
@@ -168,6 +171,7 @@ CHECKS_LOG: Final = (
     "unknown=%d listed=%d"
 )
 EXPIRE_LOG: Final = "leads_jobfeed_expired closed=%d refused=%d aged=%d skipped=%d"
+EXPIRE_FAILED_LOG: Final = "leads_jobfeed_expire_failed %s"
 TOOLS_LOG: Final = "jobfeed_tools outcome=%s pages=%d count=%d skipped=%d tools=%s"
 INTERNAL_ERROR: Final = "internal_error"
 INTERNAL_ERROR_LOG: Final = "jobfeed_internal_error %s"
@@ -245,6 +249,8 @@ class Collected:
     """Postings a detail read answered closed."""
     refused: frozenset[str] = frozenset()
     """Postings whose check read was refused after another read succeeded."""
+    attempted: frozenset[str] = frozenset()
+    """Postings a check read that answered nothing usable."""
 
 
 @dataclass
@@ -406,6 +412,7 @@ def collect_phase(
         closed=checked.closed
         | frozenset(k for k, v in states.items() if v == "closed"),
         refused=checked.refused,
+        attempted=checked.attempted,
     )
 
 
@@ -427,9 +434,10 @@ def _check(
     if allowance <= 0:
         return SweepResult()
     with open_unit_of_work(run.job_ctx) as short:
+        spent_today = reads_today(short, now) + spent
         budget = sweep_budget(
             allowance=allowance,
-            spent_today=reads_today(short, now) + spent,
+            spent_today=spent_today,
             reserved_per_run=deployment.get_int(RESERVE_KEY),
             now=now,
         )
@@ -449,6 +457,7 @@ def _check(
         budget=budget,
         deadline=run.deadline,
         read_ok_before=read_ok_before,
+        countable=allowance - REFUSAL_MARGIN - spent_today,
     )
     _log.info(
         CHECKS_LOG,
@@ -628,8 +637,9 @@ def _deliver_and_report(
         opened=collected.opened,
         closed=collected.closed,
         refused=collected.refused,
+        attempted=collected.attempted,
     )
-    _expire(uow, run)
+    _expire(uow, token, run)
     report = RunReport(
         fetched=collected.fetched,
         imported=delivered.imported,
@@ -653,10 +663,25 @@ def _deliver_and_report(
     )
 
 
-def _expire(uow: HandlerUnitOfWork, run: _Run) -> None:
+def _expire(uow: HandlerUnitOfWork, token: CancellationToken, run: _Run) -> None:
     """Move gone and stale jobs to Expired (#653) on the run's transaction, as the
-    connection, after its deliveries. Each move has its own savepoint."""
-    result = expire_jobs(run.conn_ctx, uow, limit=EXPIRE_LIMIT)
+    connection, after its deliveries. Each move has its own savepoint, and so does
+    the whole step: an unexpected failure here is logged and costs this step only,
+    never the run's deliveries, checks or history row."""
+    try:
+        with uow.connection.begin_nested():
+            result = expire_jobs(
+                run.conn_ctx,
+                uow,
+                now=dependencies().now(),
+                limit=EXPIRE_LIMIT,
+                checkpoint=lambda: token.checkpoint(force=True),
+            )
+    except (JobCancelled, JobLeaseLost):
+        raise
+    except Exception as error:
+        _log.warning(EXPIRE_FAILED_LOG, type(error).__name__)
+        return
     _log.info(EXPIRE_LOG, result.closed, result.refused, result.aged, result.skipped)
 
 

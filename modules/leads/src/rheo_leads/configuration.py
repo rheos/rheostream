@@ -95,8 +95,9 @@ JOBFEED_SETTINGS: Final = (
         minimum=0,
         maximum=365,
     ),
-    # The detail reads the provider allows one account per UTC day (about 400
-    # since Nov 6 2026). Each run spends what is left, after a reserve for the
+    # The detail reads this deployment lets one account spend per UTC day: below
+    # the provider's own limit (about 400 since Nov 6 2026), for headroom. Each run
+    # spends what is left, after a reserve for the
     # day's remaining runs, checking whether open jobs are still open. 0 turns the
     # check off.
     KeySpec(
@@ -105,7 +106,7 @@ JOBFEED_SETTINGS: Final = (
         scope=Scope.DEPLOYMENT,
         floor=None,
         explicit_per_workspace=False,
-        default=400,
+        default=360,
         minimum=0,
         maximum=10000,
     ),
