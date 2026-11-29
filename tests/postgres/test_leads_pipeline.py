@@ -1372,6 +1372,44 @@ def _undo_0020(connection: Any) -> None:
     )
 
 
+def _undo_0024(connection: Any) -> None:
+    """Back to the Job search preset's version 5 and the posting table without the
+    state columns: what 0024 added is removed, and what it moved is moved back."""
+    preset = {"preset": str(h.JOBSEARCH_PRESET_ID)}
+    connection.execute(
+        text(
+            "UPDATE leads.opportunity SET preset_version = 5 "
+            "WHERE preset_id = :preset AND preset_version = 6"
+        ),
+        preset,
+    )
+    connection.execute(
+        text("UPDATE leads.pipeline_preset SET current_version = 5 WHERE id = :preset"),
+        preset,
+    )
+    for table in (
+        "preset_requirement",
+        "preset_transition",
+        "preset_field",
+        "preset_rubric",
+        "preset_template",
+        "preset_stage",
+        "preset_version",
+    ):
+        connection.execute(
+            text(
+                f"DELETE FROM leads.{table} WHERE preset_id = :preset AND version = 6"
+            ),
+            preset,
+        )
+    connection.execute(
+        text(
+            "ALTER TABLE leads.jobfeed_posting DROP COLUMN checked_at, "
+            "DROP COLUMN closed_at, DROP COLUMN refused_days, DROP COLUMN refused_on"
+        )
+    )
+
+
 def _undo_0023(connection: Any) -> None:
     """Back to the Job search preset's version 4 and each job mapping's previous
     version: what 0023 added is removed, and what it moved is moved back."""
@@ -1668,6 +1706,7 @@ def _undo_0005(connection: Any) -> None:
 # Newest first. Each step undoes one frozen Leads migration on a disposable
 # workspace that started at head, so a test can rebuild an exact predecessor.
 LEADS_REVISIONS = (
+    ("0024_expired_jobs", _undo_0024),
     ("0023_saved_jobs", _undo_0023),
     ("0022_reopen_closed_jobs", _undo_0022),
     ("0021_stated_price", _undo_0021),
@@ -1918,6 +1957,7 @@ def test_attach_by_field_survives_frozen_upgrade(intake: Intake) -> None:
     setup(intake)
     with open_unit_of_work(intake.ctx) as uow:
         assert rewind_leads(uow.connection, "0007_jobsearch_preset") == (
+            "0024_expired_jobs",
             "0023_saved_jobs",
             "0022_reopen_closed_jobs",
             "0021_stated_price",

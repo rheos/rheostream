@@ -24,11 +24,13 @@ from typing import Final
 
 from rheo_leads.jobfeed.normalize import (
     NormalizedPosting,
+    PostingState,
     apply_detail,
     from_listing,
     normalize_invitation,
     normalize_row,
     normalize_saved,
+    posting_state,
 )
 from rheo_leads.jobfeed.presets import DISCOVERY_CAP, MAX_LIMIT, Preset
 from rheo_leads.jobfeed.upstream import RunCut, Upstream, UpstreamFailure
@@ -100,10 +102,12 @@ class DetailResult:
     """Discovery postings downgraded because their read failed or was not made."""
     cut: bool
     reasons: Mapping[str, int] = field(default_factory=dict)
-    known: int = 0
-    """Postings not read because their description is already stored (#377)."""
     """Why each of the ``failures`` happened, as fixed codes and their counts
     (:func:`read_failure_reason`): the run history keeps these, content-free."""
+    known: int = 0
+    """Postings not read because their description is already stored (#377)."""
+    states: Mapping[str, PostingState] = field(default_factory=dict)
+    """The state each successful read showed, by posting id (#653)."""
 
 
 # Why a discovery posting's detail read gave no description. Only these codes, an
@@ -577,6 +581,7 @@ def read_details(
     cut = False
     skipped_known = 0
     terminal: UpstreamFailure | None = None
+    states: dict[str, PostingState] = {}
     # Postings whose read was never made: no feed id, the cap or the deadline.
     unread: set[str] = set()
     for sighting in sightings:
@@ -617,6 +622,9 @@ def read_details(
                         terminal = failure
                 else:
                     reads += 1
+                    state = posting_state(detail)
+                    if state is not None:
+                        states[key] = state
             if terminal is not None:
                 raise terminal
             if detail is not None and _described(posting, detail, job_hosts) is None:
@@ -648,4 +656,5 @@ def read_details(
         cut=cut,
         reasons=dict(reasons),
         known=skipped_known,
+        states=states,
     )

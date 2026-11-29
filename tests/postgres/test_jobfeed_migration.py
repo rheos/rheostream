@@ -31,7 +31,7 @@ from postgres.test_module_upgrade import upgrade
 
 pytestmark = pytest.mark.postgres
 REVISION = "0009_jobfeed_collector"
-HEAD = "0023_saved_jobs"
+HEAD = "0024_expired_jobs"
 NEW_TABLES = {
     "jobfeed_connection",
     "jobfeed_authorization",
@@ -182,6 +182,7 @@ def test_populated_0008_upgrades_additively_to_the_fresh_schema(
         undone = rewind_leads(uow.connection, "0008_attach_by_field")
         assert undone == (
             HEAD,
+            "0023_saved_jobs",
             "0022_reopen_closed_jobs",
             "0021_stated_price",
             "0020_current_handoff",
@@ -258,7 +259,7 @@ def test_declared_tables_match_the_migrated_schema(intake: Intake) -> None:
 
     assert owned(declared, NEW_TABLES) == owned(migrated, NEW_TABLES)
     # Positive control: the comparison saw every new table's columns and checks.
-    assert len(owned(migrated, NEW_TABLES)["columns"]) == 69
+    assert len(owned(migrated, NEW_TABLES)["columns"]) == 73
     # The run history (0016) is compared too, column by column and check by check.
     history = {"jobfeed_run"}
     assert owned(declared, history) == owned(migrated, history)

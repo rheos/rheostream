@@ -26,7 +26,7 @@ from postgres.test_module_upgrade import upgrade
 
 pytestmark = pytest.mark.postgres
 REVISION = "0023_saved_jobs"
-HEAD = REVISION
+HEAD = "0024_expired_jobs"
 PREVIOUS = "0022_reopen_closed_jobs"
 FIELD = "ext.jobsearch.saved"
 
@@ -86,7 +86,7 @@ def test_a_populated_0022_moves_to_preset_v5_and_the_next_mapping(
     setup(intake)
     job_pipeline(intake)
     capture(intake, "job", {"subject": "Example job", "posting_id": "~0296"})
-    assert rewound(intake) == (HEAD,)
+    assert rewound(intake) == (HEAD, REVISION)
     feed = at_v2(intake, "job_feed", "poll")
     pasted = at_v2(intake, "job_paste", "manual")
     with open_unit_of_work(intake.ctx) as uow:
@@ -112,9 +112,9 @@ def test_a_populated_0022_moves_to_preset_v5_and_the_next_mapping(
     with open_unit_of_work(intake.ctx) as uow:
         c = uow.connection
         (preset,) = rows(c, p.pipeline_preset, id=PRESET)
-        assert preset["current_version"] == 5
+        assert preset["current_version"] == 6
         (moved,) = rows(c, p.opportunity, id=job["id"])
-        assert moved["preset_version"] == 5
+        assert moved["preset_version"] == 6
         assert {k: v for k, v in moved.items() if k != "preset_version"} == {
             k: v for k, v in job.items() if k != "preset_version"
         }
@@ -170,7 +170,7 @@ def test_the_migration_is_declared_non_destructive(intake: Intake) -> None:
 
 def _states(c: Any, title: str) -> dict[str, str]:
     (job,) = rows(c, p.opportunity, title=title)
-    assert (job["preset_id"], job["preset_version"]) == (PRESET, 5)
+    assert (job["preset_id"], job["preset_version"]) == (PRESET, 6)
     return {
         r["target"]: r["value_text"]
         for r in rows(c, p.opportunity_field_state, opportunity_id=job["id"])

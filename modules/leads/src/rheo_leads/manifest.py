@@ -270,7 +270,7 @@ MANIFEST = ModuleManifest(
         ),
     ),
     export=ExportDeclaration(
-        format_version=17,
+        format_version=18,
         schema_path="export.schema.json",
         exporter=export_records,
         importer=import_records,

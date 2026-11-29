@@ -92,6 +92,7 @@ from rheo_core.work.cancellation import CancellationToken, JobCancelled, JobLeas
 
 from rheo_leads.intake.accept import health_write
 from rheo_leads.jobfeed import dependencies
+from rheo_leads.jobfeed.checks import check_candidates, reads_today, record_checks
 from rheo_leads.jobfeed.collect import (
     INVITATIONS_MORE,
     SAVED_MORE,
@@ -108,6 +109,8 @@ from rheo_leads.jobfeed.collect import (
     saved_reason,
 )
 from rheo_leads.jobfeed.delivery import deliver, parse_digests
+from rheo_leads.jobfeed.expire import AGE_KEY, expire_jobs
+from rheo_leads.jobfeed.liveness import SweepResult, sweep, sweep_budget
 from rheo_leads.jobfeed.normalize import NormalizedPosting
 from rheo_leads.jobfeed.presets import (
     DEFAULT_PRESETS,
@@ -156,6 +159,15 @@ JOB_HOSTS_KEY: Final = "leads.jobfeed.job_hosts"
 TOOL_PREFIX_KEY: Final = "leads.jobfeed.tool_prefix"
 PRESETS_KEY: Final = "leads.jobfeed.presets"
 LIST_TOOLS_KEY: Final = "leads.jobfeed.list_tools"
+ALLOWANCE_KEY: Final = "leads.jobfeed.daily_read_allowance"
+RESERVE_KEY: Final = "leads.jobfeed.reads_reserved_per_run"
+EXPIRE_LIMIT: Final = 400
+"""The most jobs one run moves to Expired, so a backlog clears over a few runs."""
+CHECKS_LOG: Final = (
+    "leads_jobfeed_checks budget=%d reads=%d open=%d closed=%d refused=%d "
+    "unknown=%d listed=%d"
+)
+EXPIRE_LOG: Final = "leads_jobfeed_expired closed=%d refused=%d aged=%d skipped=%d"
 TOOLS_LOG: Final = "jobfeed_tools outcome=%s pages=%d count=%d skipped=%d tools=%s"
 INTERNAL_ERROR: Final = "internal_error"
 INTERNAL_ERROR_LOG: Final = "jobfeed_internal_error %s"
@@ -227,6 +239,12 @@ class Collected:
     """A page or detail failed, a detail was omitted, or the deadline cut the run."""
     read_failures: Mapping[str, int] = field(default_factory=dict)
     """Why the downgraded detail reads failed, as fixed codes and counts."""
+    opened: frozenset[str] = frozenset()
+    """Postings known open this run: listed by a search, or read open (#653)."""
+    closed: frozenset[str] = frozenset()
+    """Postings a detail read answered closed."""
+    refused: frozenset[str] = frozenset()
+    """Postings whose check read was refused after another read succeeded."""
 
 
 @dataclass
@@ -335,6 +353,18 @@ def collect_phase(
             reasons[key] = reasons.get(key, 0) + 1
     if saved.more:
         reasons[SAVED_MORE] = 1
+    listed = frozenset(row.posting_id for row in collected.rows)
+    states = details.states
+    checked = _check(
+        upstream,
+        run,
+        organization_id,
+        spent=details.detail_reads,
+        skip=listed | frozenset(states),
+        read_ok_before=bool(states),
+    )
+    if checked.stop is not None:
+        reasons[checked.stop] = reasons.get(checked.stop, 0) + 1
     if collected.pages_ok == 0 and collected.search_failures:
         # Every search failed (a failed call, or a page that failed its checks),
         # and only the invitations or new saved jobs kept the run going, or no
@@ -352,7 +382,7 @@ def collect_phase(
         + invites.invalid_rows,
         # Search pages only; the invitations and saved-jobs listings are not.
         pages=collected.pages_used,
-        detail_reads=details.detail_reads,
+        detail_reads=details.detail_reads + checked.reads,
         errors=collected.invalid_rows
         + details.failures
         + invites.invalid_rows
@@ -370,7 +400,75 @@ def collect_phase(
             or any(listing.failure or listing.cut for listing in listings)
         ),
         read_failures=reasons,
+        opened=listed
+        | checked.open
+        | frozenset(k for k, v in states.items() if v == "open"),
+        closed=checked.closed
+        | frozenset(k for k, v in states.items() if v == "closed"),
+        refused=checked.refused,
     )
+
+
+def _check(
+    upstream: Upstream,
+    run: _Run,
+    organization_id: str,
+    *,
+    spent: int,
+    skip: frozenset[str],
+    read_ok_before: bool,
+) -> SweepResult:
+    """The run's check reads on the spare allowance (#653): the budget and the
+    candidates come from one short unit, then the reads, with no unit open."""
+    deps = dependencies()
+    now = deps.now()
+    deployment = resolve()
+    allowance = deployment.get_int(ALLOWANCE_KEY)
+    if allowance <= 0:
+        return SweepResult()
+    with open_unit_of_work(run.job_ctx) as short:
+        budget = sweep_budget(
+            allowance=allowance,
+            spent_today=reads_today(short, now) + spent,
+            reserved_per_run=deployment.get_int(RESERVE_KEY),
+            now=now,
+        )
+        candidates = check_candidates(
+            short,
+            connection_id=run.connection.connection_id,
+            now=now,
+            window_days=_workspace_int(run.job_ctx, short, AGE_KEY),
+            limit=budget,
+            skip=skip,
+        )
+        short.commit()
+    result = sweep(
+        upstream,
+        candidates,
+        organization_id,
+        budget=budget,
+        deadline=run.deadline,
+        read_ok_before=read_ok_before,
+    )
+    _log.info(
+        CHECKS_LOG,
+        budget,
+        result.reads,
+        len(result.open),
+        len(result.closed),
+        len(result.refused),
+        result.unknown,
+        len(skip),
+    )
+    return result
+
+
+def _workspace_int(ctx: WorkspaceContext, uow: UnitOfWork, key: str) -> int:
+    settings = resolve(
+        workspace_id=ctx.workspace_id,
+        source=TransactionBoundOverrideSource(uow, workspace_id=ctx.workspace_id),
+    )
+    return settings.get_int(key)
 
 
 def _known_refresh_only(
@@ -523,6 +621,15 @@ def _deliver_and_report(
         now=deps.now(),
         checkpoint=token.checkpoint,
     )
+    record_checks(
+        uow,
+        connection_id=current.connection_id,
+        now=deps.now(),
+        opened=collected.opened,
+        closed=collected.closed,
+        refused=collected.refused,
+    )
+    _expire(uow, run)
     report = RunReport(
         fetched=collected.fetched,
         imported=delivered.imported,
@@ -544,6 +651,13 @@ def _deliver_and_report(
         report=report,
         read_failures=collected.read_failures,
     )
+
+
+def _expire(uow: HandlerUnitOfWork, run: _Run) -> None:
+    """Move gone and stale jobs to Expired (#653) on the run's transaction, as the
+    connection, after its deliveries. Each move has its own savepoint."""
+    result = expire_jobs(run.conn_ctx, uow, limit=EXPIRE_LIMIT)
+    _log.info(EXPIRE_LOG, result.closed, result.refused, result.aged, result.skipped)
 
 
 def _select(run: _Run, accounts: Sequence[Account]) -> str | Transient | None:

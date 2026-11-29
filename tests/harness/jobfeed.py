@@ -515,8 +515,11 @@ def configure_connector(
     job_hosts: str | None = None,
     redirect: str = "identity",
     loopback_port: int | None = None,
+    read_allowance: int = 0,
 ) -> None:
     """Deployment settings for the connector client and a fresh secret data root.
+    ``read_allowance`` is the daily detail-read allowance; the default 0 turns the
+    open-job checks off, so a run makes only its discovery reads (#653).
     ``redirect`` is the redirect mode; ``loopback_port`` left ``None`` keeps the
     package default port.
     ``job_hosts`` (comma-separated) configures the collector's job hosts; left
@@ -543,6 +546,9 @@ def configure_connector(
             "RHEO__connectors__oauth_client__loopback_port", str(loopback_port)
         )
     monkeypatch.setenv("RHEO__leads__jobfeed__resource_url", resource_url)
+    monkeypatch.setenv(
+        "RHEO__leads__jobfeed__daily_read_allowance", str(read_allowance)
+    )
     monkeypatch.setenv("RHEO__routing__mode", "subdomain")
     monkeypatch.setenv("RHEO__routing__scheme", "https")
     monkeypatch.setenv("RHEO__routing__base_host", routing_host)
@@ -976,12 +982,17 @@ def feed_page(
     return document
 
 
-def detail_document(description: str = FEED_DESCRIPTION) -> dict[str, object]:
+def detail_document(
+    description: str = FEED_DESCRIPTION, *, status: str | None = None
+) -> dict[str, object]:
     """A successful ``find_jobs get`` answer carrying the full description and the
-    live client record."""
+    live client record, and with ``status`` the posting's ``workFlowState``."""
+    posting: dict[str, object] = {"content": {"description": description}}
+    if status is not None:
+        posting["workFlowState"] = {"status": status, "closeResult": "2"}
     return {
         "status": "ok",
-        "data": {"marketplaceJobPosting": {"content": {"description": description}}},
+        "data": {"marketplaceJobPosting": posting},
         "client_record": {"spend_total": "$3,100.00", "hire_rate_percent": 40},
     }
 
