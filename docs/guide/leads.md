@@ -187,9 +187,10 @@ Scoring starts once an owner sets the job-search profile (`leads.jobprofile.set`
 candidate's evidence and a scoring policy, kept as the workspace's own data. A sweep
 every 30 minutes, and after each delivery, works in up to three steps:
 
-1. Tier 1 applies fixed client filters (verified payment, spend, rating, hire rate, at
-   most 50 proposals). An unknown value never fails a clause. A job it holds gets fit
-   `low` with the failing clauses and no score.
+1. Tier 1 applies fixed client filters (spend, rating, hire rate, at most 50
+   proposals). An unknown value never fails a clause. A job it holds gets fit `low`
+   with the failing clauses and no score. Payment never holds a job: an unverified or
+   unknown payment method shows on the assessment as a line to confirm before applying.
 2. An optional pre-filter, off unless both the operator and the workspace owner turn it
    on, asks Jev typed questions about the posting and holds a job only when its
    confident estimate falls below the workspace threshold (50 by default). A provider

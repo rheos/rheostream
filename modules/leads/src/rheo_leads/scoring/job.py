@@ -89,7 +89,13 @@ from rheo_leads import pipeline_common as h
 from rheo_leads.references import ref
 from rheo_leads.scoring import prefilter, tier2
 from rheo_leads.scoring.profile import StoredProfile, read_profile
-from rheo_leads.scoring.tier1 import EXTENSION, JobFacts, Tier1Result, run_tier1
+from rheo_leads.scoring.tier1 import (
+    EXTENSION,
+    JobFacts,
+    Tier1Result,
+    payment_condition,
+    run_tier1,
+)
 from rheo_leads.storage import pipeline as p
 from rheo_leads.storage import scoring as s
 
@@ -612,9 +618,11 @@ def assess(
     if not decided.passed and not promoted:
         return _held(job, decided)
     if not decided.passed:
-        # The owner's override: the failed clauses become conditions to check.
+        # The owner's override: the failed clauses become conditions to check,
+        # with the payment line a held result leaves out.
         decided = Tier1Result(
-            soft=(PROMOTED_LINE, *decided.failed), new_client=decided.new_client
+            soft=(PROMOTED_LINE, *decided.failed, *payment_condition(job)),
+            new_client=decided.new_client,
         )
     if job.description is None:
         return _undescribed(job)

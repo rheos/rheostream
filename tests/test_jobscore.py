@@ -73,7 +73,6 @@ def test_an_established_client_with_good_metrics_passes() -> None:
 @pytest.mark.parametrize(
     ("changes", "words"),
     [
-        ({"payment_verified": False}, "not verified"),
         ({"client_spend": Decimal("120")}, "$120, below the $500"),
         ({"client_rating": Decimal("4.2")}, "4.2, below 4.5"),
         ({"client_hire_rate": Decimal("0.2")}, "20% of their jobs, below 40%"),
@@ -90,7 +89,8 @@ def test_each_known_bad_value_fails_its_clause(
 
 def test_every_failing_clause_is_named() -> None:
     result = run_tier1(
-        established(payment_verified=False, client_rating=Decimal("3")), Tier1Policy()
+        established(client_spend=Decimal("10"), client_rating=Decimal("3")),
+        Tier1Policy(),
     )
     assert len(result.failed) == 2
 
@@ -146,7 +146,22 @@ def test_unknown_payment_passes_as_a_soft_clause() -> None:
     )
 
 
-def test_a_new_client_needs_only_a_verified_payment() -> None:
+def test_unverified_payment_passes_as_a_soft_clause() -> None:
+    # Clients often verify only once they hire (#660): the owner confirms it.
+    result = run_tier1(
+        established(payment_verified=False, client_spend=Decimal("120")),
+        Tier1Policy(),
+    )
+    assert not result.passed and result.soft == ()
+    assert not any("verified" in line for line in result.failed)
+    result = run_tier1(established(payment_verified=False), Tier1Policy())
+    assert result.passed and result.codes == ()
+    assert result.soft == (
+        "The client's payment method is not verified; confirm it before applying.",
+    )
+
+
+def test_a_new_client_passes_without_spend_rating_or_hires() -> None:
     new = established(
         client_spend=Decimal(0),
         client_reviews=0,
@@ -154,11 +169,13 @@ def test_a_new_client_needs_only_a_verified_payment() -> None:
         client_hire_rate=Decimal("0"),
     )
     result = run_tier1(new, Tier1Policy())
-    assert result.passed and result.new_client
-    assert not run_tier1(
+    assert result.passed and result.new_client and result.soft == ()
+    unverified = run_tier1(
         established(client_spend=Decimal(0), client_reviews=0, payment_verified=False),
         Tier1Policy(),
-    ).passed
+    )
+    assert unverified.passed and unverified.new_client
+    assert unverified.soft == (tier1.UNVERIFIED_PAYMENT,)
 
 
 def test_unknown_spend_is_not_a_new_client() -> None:
@@ -494,6 +511,15 @@ def test_a_passing_job_is_scored_ten_times_the_model_answer() -> None:
     assert beats == [1]
 
 
+def test_an_unverified_client_is_scored_with_the_payment_line() -> None:
+    runner = FakeRunner(answer(score=8, requirements=["job:1"]))
+    outcome, _ = run(runner, established(payment_verified=False))
+    assert (outcome.fit, outcome.score, outcome.model) == ("high", 80, True)
+    assert outcome.lines[-1] == tier1.UNVERIFIED_PAYMENT
+    assert outcome.uncertainty in ("medium", "high")
+    assert len(runner.calls) == 1
+
+
 def test_a_held_job_never_reaches_the_model() -> None:
     runner = FakeRunner(answer())
     outcome, _ = run(runner, established(client_rating=Decimal("3.1")))
@@ -514,7 +540,6 @@ def test_each_failed_clause_carries_its_code() -> None:
         Tier1Policy(),
     )
     assert decided.codes == (
-        "payment_unverified",
         "low_spend",
         "low_rating",
         "low_hire_rate",
@@ -523,7 +548,7 @@ def test_each_failed_clause_carries_its_code() -> None:
     assert len(decided.codes) == len(decided.failed)
     new = {"client_spend": Decimal(0), "client_reviews": 0}
     unverified = established(**new, payment_verified=False)
-    assert run_tier1(unverified, Tier1Policy()).codes == ("payment_unverified",)
+    assert run_tier1(unverified, Tier1Policy()).codes == ()
     crowded = established(**new, proposal_count=80)
     assert run_tier1(crowded, Tier1Policy()).codes == ("high_proposals",)
     assert run_tier1(established(), Tier1Policy()).codes == ()
@@ -557,6 +582,21 @@ def test_a_promoted_job_is_scored_with_its_held_clauses_as_conditions() -> None:
         promoted=True,
     )
     assert bare.fit == "needs_information" and len(runner.calls) == 1
+
+
+def test_a_promoted_job_keeps_the_payment_line() -> None:
+    runner = FakeRunner(answer(score=7, requirements=["job:1"]))
+    outcome = assess(
+        established(client_rating=Decimal("3.1"), payment_verified=False),
+        STORED,
+        runner=runner,
+        workspace_id=WORKSPACE,
+        heartbeat=lambda: None,
+        promoted=True,
+    )
+    assert outcome.lines[-3] == PROMOTED_LINE
+    assert "3.1, below 4.5" in outcome.lines[-2]
+    assert outcome.lines[-1] == tier1.UNVERIFIED_PAYMENT
 
 
 def test_a_job_without_its_description_needs_information() -> None:
@@ -668,14 +708,12 @@ def test_an_invited_job_is_never_held_and_its_clauses_go_to_the_model() -> None:
     invited = run_tier1(JobFacts(**{**crowded.__dict__, "invited": True}), policy)
     assert invited.passed
     assert invited.codes == ()
-    assert invited.soft == held.failed
+    assert invited.soft == (*held.failed, tier1.UNVERIFIED_PAYMENT)
 
 
 def test_an_invited_new_client_is_not_held_either() -> None:
     policy = Tier1Policy()
-    fresh = established(
-        client_spend=Decimal("0"), client_reviews=0, payment_verified=False
-    )
+    fresh = established(client_spend=Decimal("0"), client_reviews=0, proposal_count=80)
     assert not run_tier1(fresh, policy).passed
     result = run_tier1(JobFacts(**{**fresh.__dict__, "invited": True}), policy)
     assert result.passed and result.new_client and result.soft
@@ -731,12 +769,12 @@ def test_an_invited_new_client_keeps_every_condition() -> None:
         proposal_count=80,
     )
     held = run_tier1(fresh, policy)
-    assert held.codes == ("payment_unverified",)
+    assert held.codes == ("high_proposals",)
     invited = run_tier1(JobFacts(**{**fresh.__dict__, "invited": True}), policy)
     assert invited.passed
     assert invited.soft == (
-        *held.failed,
         f"More than {policy.max_proposals} proposals already.",
+        tier1.UNVERIFIED_PAYMENT,
     )
 
 

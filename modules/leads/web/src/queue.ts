@@ -442,7 +442,6 @@ export function undoTarget(item: Row, from: string): StageMove | null {
 /** A held job's clause, as the review card's badge names it. */
 const HOLD_LABELS: Record<string, string> = {
   prefilter: "Jev pre-filter",
-  payment_unverified: "Payment unverified",
   low_spend: "Low client spend",
   low_rating: "Low client rating",
   low_hire_rate: "Low hire rate",

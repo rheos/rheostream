@@ -306,12 +306,13 @@ bumps its version and turns the scoring schedule on. The scorer runs as the owne
 set it, on that owner's model login.
 
 **Tier 1** applies the client filters before any model is asked: an established
-client needs a verified payment method, at least $500 spent, a rating of 4.5 or more
-and a hire rate of 40% or more; a new client (no spend and no reviews, both known)
-needs only the payment method; more than 50 proposals holds any job back. An unknown
-value never fails a clause, a rating of 0 (no rating yet) is unknown, and so is a 0% hire rate from a client with no reviews. A job held back is recorded as fit **low** with the
-failing clauses as its reasons, and no score. Unknown payment is a condition to
-confirm, not a failure.
+client needs at least $500 spent, a rating of 4.5 or more and a hire rate of 40% or
+more; a new client (no spend and no reviews, both known) passes those; more than 50
+proposals holds any job back. An unknown value never fails a clause, a rating of 0 (no
+rating yet) is unknown, and so is a 0% hire rate from a client with no reviews. A job
+held back is recorded as fit **low** with the failing clauses as its reasons, and no
+score. Payment never holds a job: an unverified or unknown payment method is a
+condition on the assessment, to confirm before applying (#660).
 
 **Optional Jev pre-filter** runs after tier 1 and before tier 2, once a full
 posting exists. It is off by default and needs both deployment enablement
