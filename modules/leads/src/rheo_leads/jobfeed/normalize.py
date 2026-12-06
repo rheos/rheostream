@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from types import MappingProxyType
-from typing import Literal
+from typing import Final, Literal
 from urllib.parse import urlsplit
 
 from rheo_leads.jobfeed.presets import Purpose
@@ -583,3 +583,21 @@ def apply_detail(
             posting.client_hire_rate,
         ),
     )
+
+
+CLOSED_STATUS: Final = "CLOSED"
+"""The provider's ``workFlowState.status`` for a closed posting (seen Nov 28 2026)."""
+PostingState = Literal["open", "closed"]
+
+
+def posting_state(detail: object) -> PostingState | None:
+    """The posting's state in a successful detail read, else ``None``."""
+    if not isinstance(detail, Mapping) or detail.get("status") != "ok":
+        return None
+    data = detail.get("data")
+    posting = data.get("marketplaceJobPosting") if isinstance(data, Mapping) else None
+    flow = posting.get("workFlowState") if isinstance(posting, Mapping) else None
+    status = flow.get("status") if isinstance(flow, Mapping) else None
+    if not isinstance(status, str) or not status:
+        return None
+    return "closed" if status == CLOSED_STATUS else "open"

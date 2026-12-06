@@ -2641,6 +2641,42 @@
         "last_delivered_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "checked_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refused_days": {
+          "type": "integer"
+        },
+        "refused_on": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -2651,7 +2687,11 @@
         "field_digests",
         "last_event_id",
         "first_delivered_at",
-        "last_delivered_at"
+        "last_delivered_at",
+        "checked_at",
+        "closed_at",
+        "refused_days",
+        "refused_on"
       ],
       "additionalProperties": false
     },

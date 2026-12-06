@@ -127,6 +127,7 @@ def test_cards_carry_full_and_sparse_facts(intake: Intake) -> None:
         "qualified",
         "lost",
         "passed",
+        "expired",
     ]
     assert full["transitions"][0] == {
         "stage_id": "qualified",

@@ -27,7 +27,7 @@ pytestmark = pytest.mark.postgres
 TARGET = {
     "module_id": "leads",
     "target_version": MANIFEST.package_version,
-    "target_schema": "0023_saved_jobs",
+    "target_schema": "0024_expired_jobs",
 }
 
 

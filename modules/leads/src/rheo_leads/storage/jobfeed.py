@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -157,6 +158,15 @@ jobfeed_posting = Table(
     _text("last_event_id"),
     _time("first_delivered_at"),
     _time("last_delivered_at"),
+    # What the collector last learned about the posting's state (migration 0024,
+    # #653): when it last checked it, when it saw it closed, and on
+    # how many separate UTC days a detail read was refused while other reads in
+    # the same run succeeded.
+    _time("checked_at", nullable=True),
+    _time("closed_at", nullable=True),
+    _count("refused_days"),
+    Column("refused_on", Date, nullable=True),
+    CheckConstraint("refused_days >= 0", name="jobfeed_posting_refused_days"),
 )
 jobfeed_account_choice = Table(
     "jobfeed_account_choice",

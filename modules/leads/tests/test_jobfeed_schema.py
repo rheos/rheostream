@@ -42,7 +42,7 @@ def test_four_tables_are_registered_on_the_leads_metadata() -> None:
 
 def test_no_column_is_json() -> None:
     # Positive control: the walk sees every column of all four tables.
-    assert sum(len(table.columns) for table in TABLES.values()) == 69
+    assert sum(len(table.columns) for table in TABLES.values()) == 73
     for table in TABLES.values():
         for column in table.columns:
             assert not isinstance(column.type, JSON | JSONB), column
@@ -142,7 +142,7 @@ def test_keys_nullability_and_references() -> None:
             "client_secret_ref",
             "registration_token_ref",
         },
-        "jobfeed_posting": set(),
+        "jobfeed_posting": {"checked_at", "closed_at", "refused_on"},
         "jobfeed_account_choice": {"label"},
     }
     for name, table in TABLES.items():
