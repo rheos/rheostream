@@ -1,5 +1,7 @@
 """Synthetic judgments test bypass, abstention and final-score separation."""
 
+from decimal import Decimal
+
 import pytest
 from rheo_contracts.judgment import JudgmentFailed, JudgmentResult
 from rheo_core.runtime.judgment import JudgmentRunner
@@ -84,7 +86,7 @@ def test_disabled_invited_and_promoted_jobs_bypass_jev(changes):
 
 
 @pytest.mark.parametrize(
-    "job", [established(payment_verified=False), established(description=None)]
+    "job", [established(client_spend=Decimal("10")), established(description=None)]
 )
 def test_tier1_and_missing_description_run_before_jev(job):
     provider = Provider()

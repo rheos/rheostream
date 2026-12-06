@@ -306,12 +306,13 @@ bumps its version and turns the scoring schedule on. The scorer runs as the owne
 set it, on that owner's model login.
 
 **Tier 1** applies the client filters before any model is asked: an established
-client needs a verified payment method, at least $500 spent, a rating of 4.5 or more
-and a hire rate of 40% or more; a new client (no spend and no reviews, both known)
-needs only the payment method; more than 50 proposals holds any job back. An unknown
-value never fails a clause, a rating of 0 (no rating yet) is unknown, and so is a 0% hire rate from a client with no reviews. A job held back is recorded as fit **low** with the
-failing clauses as its reasons, and no score. Unknown payment is a condition to
-confirm, not a failure.
+client needs at least $500 spent, a rating of 4.5 or more and a hire rate of 40% or
+more; a new client (no spend and no reviews, both known) passes those; more than 50
+proposals holds any job back. An unknown value never fails a clause, a rating of 0 (no
+rating yet) is unknown, and so is a 0% hire rate from a client with no reviews. A job
+held back is recorded as fit **low** with the failing clauses as its reasons, and no
+score. Payment never holds a job: an unverified or unknown payment method is a
+condition on the assessment, to confirm before applying (#660).
 
 **Optional Jev pre-filter** runs after tier 1 and before tier 2, once a full
 posting exists. It is off by default and needs both deployment enablement
@@ -379,9 +380,10 @@ projects and quote the recorded experience boundaries they cite, and those reaso
 sit on the job's qualification record, which every workspace member can read.
 
 **The review queue.** Leads > Review queue lists the open Job search jobs tier 1 or Jev holds
-back, newest first, each with a badge for every clause that held it (unverified
-payment, client spend, rating, hire rate, too many proposals), decided again against
-the current profile. `leads.ui.queue` with `held_only` is its read; each item carries
+back, newest first, each with a badge for every clause that held it (client spend,
+rating, hire rate, too many proposals), decided again against the current profile. A
+job held for a clause the profile no longer has (such as unverified payment before
+#660) shows its stored reason under a generic badge. `leads.ui.queue` with `held_only` is its read; each item carries
 a `hold` list of `{code, text}`. From a card you can open the posting, copy the ID,
 dismiss the job, or (an owner) **promote** it: `leads.jobreview.promote` records an override on
 that job (`job_promotion`), and the next sweep sends it to the model like a job that

@@ -1,15 +1,17 @@
 """Tier 1: the deterministic client filters, before any model is asked.
 
 The Upwork path of the job-triage filters this module ports: an established client
-must have a verified payment method, enough spend, a good rating and a working hire
-rate; a new client (no spend and no reviews, both known) needs only the payment
-method. Competition above the proposal cap holds a job back either way.
+must have enough spend, a good rating and a working hire rate; a new client (no spend
+and no reviews, both known) passes those three. Competition above the proposal cap
+holds a job back either way.
+
+**Payment is a condition, never a hold** (#660). Clients often verify their payment
+method only once they hire, so an unverified or unknown payment method goes on to the
+model and lands on the assessment as a line the owner confirms before applying.
 
 **An unknown value never fails a clause.** A posting carries what its source showed,
-and a missing spend, rating, hire rate or payment status is unavailable data, not a
-bad client. Unknown payment is the one soft clause that still reaches the model, as a
-condition the owner confirms. A platform other than Upwork carries none of these
-fields, so it passes untouched.
+and a missing spend, rating or hire rate is unavailable data, not a bad client. A
+platform other than Upwork carries none of these fields, so it passes untouched.
 """
 
 from collections.abc import Mapping
@@ -116,12 +118,22 @@ class JobFacts:
 
 
 # The clause codes a hold carries, one per failed sentence, for the review queue.
-PAYMENT_UNVERIFIED: Final = "payment_unverified"
 LOW_SPEND: Final = "low_spend"
 LOW_RATING: Final = "low_rating"
 LOW_HIRE_RATE: Final = "low_hire_rate"
 HIGH_PROPOSALS: Final = "high_proposals"
 UNKNOWN_PAYMENT: Final = "Payment verification is unknown; confirm it before applying."
+UNVERIFIED_PAYMENT: Final = (
+    "The client's payment method is not verified; confirm it before applying."
+)
+
+
+def payment_condition(job: JobFacts) -> tuple[str, ...]:
+    """The payment line an assessment carries: one when the client's payment method
+    is unverified or unknown, none when it is verified or off Upwork."""
+    if not job.on_default_platform or job.payment_verified is True:
+        return ()
+    return (UNKNOWN_PAYMENT,) if job.payment_verified is None else (UNVERIFIED_PAYMENT,)
 
 
 @dataclass(frozen=True)
@@ -152,24 +164,14 @@ def run_tier1(job: JobFacts, policy: Tier1Policy) -> Tier1Result:
 
     An invited job is never held: the client asked, so it goes to the model like a
     job that passed, and every clause it fails is kept as a soft condition the owner
-    checks on its assessment (as for a promoted job), unknown payment included. A
+    checks on its assessment (as for a promoted job), the payment line included. A
     job the owner saved is treated the same way: the owner picked it."""
     result = _filters(job, policy)
     if (job.invited or job.saved) and result.failed:
-        unknown = (UNKNOWN_PAYMENT,) if job.payment_verified is None else ()
-        # A new client's filter stops at its first failure; an invited or saved
-        # job keeps every condition, the proposal cap included.
-        crowded = _crowded(policy)
-        over_cap = (
-            job.proposal_count is not None
-            and job.proposal_count > policy.max_proposals
-            and crowded not in result.failed
-        )
+        # A held result carries no payment line; this one keeps it after every
+        # failed clause.
         return Tier1Result(
-            soft=result.failed
-            + ((crowded,) if over_cap else ())
-            + (result.soft or unknown),
-            new_client=result.new_client,
+            soft=result.failed + payment_condition(job), new_client=result.new_client
         )
     return result
 
@@ -185,27 +187,16 @@ def _filters(job: JobFacts, policy: Tier1Policy) -> Tier1Result:
         job.proposal_count is not None and job.proposal_count > policy.max_proposals
     )
     crowded = _crowded(policy)
-    unknown_payment = UNKNOWN_PAYMENT
     new_client = job.client_spend == 0 and job.client_reviews == 0
     if new_client:
-        if job.payment_verified is False:
-            return Tier1Result(
-                failed=("A new client without a verified payment method.",),
-                new_client=True,
-                codes=(PAYMENT_UNVERIFIED,),
-            )
         if over_cap:
             return Tier1Result(
                 failed=(crowded,), new_client=True, codes=(HIGH_PROPOSALS,)
             )
-        soft = (unknown_payment,) if job.payment_verified is None else ()
-        return Tier1Result(soft=soft, new_client=True)
+        return Tier1Result(soft=payment_condition(job), new_client=True)
 
     failed: list[str] = []
     codes: list[str] = []
-    if job.payment_verified is False:
-        failed.append("The client's payment method is not verified.")
-        codes.append(PAYMENT_UNVERIFIED)
     if job.client_spend is not None and job.client_spend < policy.min_client_spend:
         codes.append(LOW_SPEND)
         failed.append(
@@ -227,7 +218,8 @@ def _filters(job: JobFacts, policy: Tier1Policy) -> Tier1Result:
     if over_cap:
         failed.append(crowded)
         codes.append(HIGH_PROPOSALS)
-    soft = (unknown_payment,) if job.payment_verified is None else ()
     return Tier1Result(
-        failed=tuple(failed), soft=() if failed else soft, codes=tuple(codes)
+        failed=tuple(failed),
+        soft=() if failed else payment_condition(job),
+        codes=tuple(codes),
     )
