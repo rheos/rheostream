@@ -547,6 +547,22 @@ def test_a_fig_refund_is_money_back_in_with_no_counterparty(setup: Setup) -> Non
     ]  # fmt: skip
 
 
+def test_a_fig_refund_printed_with_a_zero_fee_reads_the_same(setup: Setup) -> None:
+    setup.register(FIG)
+    zero_fee = (
+        "Paid back » Sample Web Shop   0 CAD   3.97 CAD\n"
+        "August 25, 2045 » figshop » Fig tag: Retail   3.97 CAD\n\n"
+    )
+    doc = setup.file(FIG_HISTORY, _fig_with(zero_fee))
+
+    assert setup.parse(doc) == Parsed("parsed", None, periods=2, lines=12)
+    refunds = [each for each in _fig_lines(setup, doc) if each[0] == D(2045, 8, 25)]
+    assert refunds == [
+        (D(2045, 8, 25), Decimal("3.97"), "CAD", None, "Paid back » Sample Web Shop",
+         None),
+    ]  # fmt: skip
+
+
 @pytest.mark.parametrize(
     "row",
     [
@@ -593,13 +609,18 @@ def test_a_fig_amount_after_the_stamp_full_stop_is_read(setup: Setup) -> None:
     assert _fig_lines(setup, doc) == _fig_lines(setup, plain)
 
 
-def test_a_fig_amount_after_a_digit_and_full_stop_is_not_read(setup: Setup) -> None:
-    """A full stop after a digit means the match would start inside a number."""
+@pytest.mark.parametrize("cell", ["1.15.15", ".15.15", " .15.15", "..15.15"])
+def test_a_fig_amount_after_a_full_stop_not_after_a_letter_is_not_read(
+    setup: Setup, cell: str
+) -> None:
+    """Only a letter's full stop (a stamp word's end) may sit before an amount: after
+    a digit, a space, another stop or nothing, the match would start inside a
+    number (".15" is not 15)."""
     setup.register(FIG)
     text = fixture("fig_history.txt")
     row = "August 15, 2045 » figshop » Fig tag: Food   15.15 CAD\n"
     assert text.count(row) == 1
-    doc = setup.file(FIG_HISTORY, text.replace(row, row.replace("15.15", "1.15.15")))
+    doc = setup.file(FIG_HISTORY, text.replace(row, row.replace("15.15", cell)))
 
     assert setup.parse(doc) == Parsed("unparsed", "not_recognised")
 

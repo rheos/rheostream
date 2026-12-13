@@ -89,10 +89,12 @@ ISSUER: Final = "fig"
 ACCOUNT_KIND: Final = "wallet"
 _DATE: Final = r"[A-Z][a-z]+ \d{1,2}, \d{4}"
 _MONTH: Final = re.compile(r"[A-Z][a-z]+ \d{4}(?:\s.*)?")
-# An amount and its currency; a stray stamp letter, or the full stop that ends the
-# stamp, may sit right before the digits. A digit or a comma there, or a full stop
-# after a digit, means the match would start inside another number.
-_MONEY: Final = re.compile(r"(?<![\d,])(?<!\d\.)(\d[\d,]*(?:\.\d+)?) ([A-Z]{3})\b")
+# An amount and its currency; a stray stamp letter, or a stamp word's closing full
+# stop (a letter, then the stop), may sit right before the digits. A digit, a comma
+# or any other full stop there means the match would start inside another number.
+_MONEY: Final = re.compile(
+    r"(?:(?<![\d.,])|(?<=[A-Za-z]\.))(\d[\d,]*(?:\.\d+)?) ([A-Z]{3})\b"
+)
 # The layout's shapes: the owner's identities file gives his own histories', these
 # defaults are the synthetic fixture's invented ones.
 _SHAPES: Final = {
