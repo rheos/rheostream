@@ -1372,6 +1372,44 @@ def _undo_0020(connection: Any) -> None:
     )
 
 
+def _undo_0024(connection: Any) -> None:
+    """Back to the Job search preset's version 5 and the posting table without the
+    state columns: what 0024 added is removed, and what it moved is moved back."""
+    preset = {"preset": str(h.JOBSEARCH_PRESET_ID)}
+    connection.execute(
+        text(
+            "UPDATE leads.opportunity SET preset_version = 5 "
+            "WHERE preset_id = :preset AND preset_version = 6"
+        ),
+        preset,
+    )
+    connection.execute(
+        text("UPDATE leads.pipeline_preset SET current_version = 5 WHERE id = :preset"),
+        preset,
+    )
+    for table in (
+        "preset_requirement",
+        "preset_transition",
+        "preset_field",
+        "preset_rubric",
+        "preset_template",
+        "preset_stage",
+        "preset_version",
+    ):
+        connection.execute(
+            text(
+                f"DELETE FROM leads.{table} WHERE preset_id = :preset AND version = 6"
+            ),
+            preset,
+        )
+    connection.execute(
+        text(
+            "ALTER TABLE leads.jobfeed_posting DROP COLUMN checked_at, "
+            "DROP COLUMN closed_at, DROP COLUMN refused_days, DROP COLUMN refused_on"
+        )
+    )
+
+
 def _undo_0023(connection: Any) -> None:
     """Back to the Job search preset's version 4 and each job mapping's previous
     version: what 0023 added is removed, and what it moved is moved back."""
@@ -1668,6 +1706,7 @@ def _undo_0005(connection: Any) -> None:
 # Newest first. Each step undoes one frozen Leads migration on a disposable
 # workspace that started at head, so a test can rebuild an exact predecessor.
 LEADS_REVISIONS = (
+    ("0024_expired_jobs", _undo_0024),
     ("0023_saved_jobs", _undo_0023),
     ("0022_reopen_closed_jobs", _undo_0022),
     ("0021_stated_price", _undo_0021),
@@ -1732,6 +1771,7 @@ def test_jobsearch_preset_is_refused_until_the_capability_is_on(
         "hired",
         "lost",
         "passed",
+        "expired",
     ]
     with open_unit_of_work(intake.ctx) as uow:
         fields = (
@@ -1745,14 +1785,15 @@ def test_jobsearch_preset_is_refused_until_the_capability_is_on(
         )
     # Version 1 (16 fields), version 2 (the same plus ``invited``, from 0018) and
     # version 3 (plus the three stated-price fields, from 0021), version 4 (the
-    # same as 3, with the reopen moves, from 0022) and version 5 (plus ``saved``,
-    # from 0023).
+    # same as 3, with the reopen moves, from 0022), version 5 (plus ``saved``,
+    # from 0023) and version 6 (the same as 5, with the Expired stage, from 0024).
     assert (
-        "ext.jobsearch.posting_id" in fields and len(fields) == 16 + 17 + 20 + 20 + 21
+        "ext.jobsearch.posting_id" in fields
+        and len(fields) == 16 + 17 + 20 + 20 + 21 + 21
     )
-    assert fields.count("ext.jobsearch.invited") == 4
-    assert fields.count("ext.jobsearch.stated_price_unit") == 3
-    assert fields.count("ext.jobsearch.saved") == 1
+    assert fields.count("ext.jobsearch.invited") == 5
+    assert fields.count("ext.jobsearch.stated_price_unit") == 4
+    assert fields.count("ext.jobsearch.saved") == 2
 
     ok(intake, "core.settings.set", key="leads.capabilities.jobsearch", value=False)
     again = intake.call("leads.pipeline.create", name="Another", preset="job_search")
@@ -1918,6 +1959,7 @@ def test_attach_by_field_survives_frozen_upgrade(intake: Intake) -> None:
     setup(intake)
     with open_unit_of_work(intake.ctx) as uow:
         assert rewind_leads(uow.connection, "0007_jobsearch_preset") == (
+            "0024_expired_jobs",
             "0023_saved_jobs",
             "0022_reopen_closed_jobs",
             "0021_stated_price",
