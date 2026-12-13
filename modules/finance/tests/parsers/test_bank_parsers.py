@@ -492,6 +492,118 @@ def test_the_fig_wallet_number_is_stored_nowhere(setup: Setup) -> None:
     )
 
 
+FIG_HEADING = "August 2045   Charge   Total\n\n"
+
+
+def _fig_with(*rows: str) -> str:
+    """The fixture with ``rows`` printed first under the month heading."""
+    text = fixture("fig_history.txt")
+    assert text.count(FIG_HEADING) == 1
+    return text.replace(FIG_HEADING, FIG_HEADING + "".join(rows))
+
+
+def _fig_lines(setup: Setup, doc: uuid.UUID) -> list[tuple[object, ...]]:
+    return [
+        (line.posting_date, line.amount, line.currency, line.fee_type,
+         line.description_raw, line.counterparty)
+        for line in setup.lines(doc)
+    ]  # fmt: skip
+
+
+POT_MOVE = (
+    "Swapped » Into Sample Pot   0 CAD   5.00 CAD\n"
+    "August 26, 2045 » figswap » Fig tag: Misc   5.00 CAD\n\n"
+)
+HOLD = (
+    "On hold » Sample Grocer   0 CAD   12.60 CAD\n"
+    "August 28, 2045 » figshop » Fig tag: Food   12.60 CAD\n\n"
+)
+REFUND = (
+    "Paid back » Sample Web Shop   3.97 CAD\n"
+    "August 25, 2045 » figshop » Fig tag: Retail   3.97 CAD\n\n"
+)
+
+
+def test_a_fig_pot_move_and_a_held_purchase_give_no_line(setup: Setup) -> None:
+    """A swap in one currency stays in the wallet; a held purchase is not posted."""
+    setup.register(FIG)
+    plain = setup.file(FIG_HISTORY, fixture("fig_history.txt"))
+    setup.parse(plain)
+    doc = setup.file("fig/2045-08-history-2.pdf", _fig_with(HOLD, POT_MOVE))
+
+    assert setup.parse(doc) == Parsed("parsed", None, periods=2, lines=11)
+    assert _fig_lines(setup, doc) == _fig_lines(setup, plain)
+
+
+def test_a_fig_refund_is_money_back_in_with_no_counterparty(setup: Setup) -> None:
+    setup.register(FIG)
+    doc = setup.file(FIG_HISTORY, _fig_with(REFUND))
+
+    assert setup.parse(doc) == Parsed("parsed", None, periods=2, lines=12)
+    refunds = [each for each in _fig_lines(setup, doc) if each[0] == D(2045, 8, 25)]
+    assert refunds == [
+        (D(2045, 8, 25), Decimal("3.97"), "CAD", None, "Paid back » Sample Web Shop",
+         None),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        # A pot move that prints a fee is not a plain move.
+        "Swapped » Into Sample Pot   0.10 CAD   5.00 CAD\n"
+        "August 26, 2045 » figswap » Fig tag: Misc   5.10 CAD\n\n",
+        # A one-currency swap whose name is a target currency.
+        "Swapped » CAD bought   0 CAD   5.00 CAD\n"
+        "August 26, 2045 » figswap » Fig tag: Misc   5.00 CAD\n\n",
+        # A refund with a fee.
+        "Paid back » Sample Web Shop   0.20 CAD   3.77 CAD\n"
+        "August 25, 2045 » figshop » Fig tag: Retail   3.97 CAD\n\n",
+        # A refund across currencies.
+        "Paid back » Sample Web Shop   0 CAD   3.00 USD\n"
+        "August 25, 2045 » figshop » Fig tag: Retail   3.97 CAD\n\n",
+        # The refund and hold verbs belong to card transactions only.
+        "Paid back » Sample Payee   0 CAD   3.97 CAD\n"
+        "August 25, 2045 » figsend » Fig tag: Misc   3.97 CAD\n\n",
+        "On hold » Sample Payee   0 CAD   3.97 CAD\n"
+        "August 25, 2045 » figsend » Fig tag: Misc   3.97 CAD\n\n",
+    ],
+)
+def test_a_fig_row_that_does_not_fit_the_new_shapes_is_refused(
+    setup: Setup, row: str
+) -> None:
+    setup.register(FIG)
+    doc = setup.file(FIG_HISTORY, _fig_with(row))
+
+    assert setup.parse(doc) == Parsed("unparsed", "not_recognised")
+
+
+def test_a_fig_amount_after_the_stamp_full_stop_is_read(setup: Setup) -> None:
+    """The stamp's last letters and full stop glued to an amount: the amount counts."""
+    setup.register(FIG)
+    plain = setup.file(FIG_HISTORY, fixture("fig_history.txt"))
+    setup.parse(plain)
+    text = fixture("fig_history.txt")
+    row = "August 15, 2045 » figshop » Fig tag: Food   15.15 CAD\n"
+    assert text.count(row) == 1
+    glued = row.replace("   15.15 CAD", "   lue.15.15 CAD")
+    doc = setup.file("fig/2045-08-history-2.pdf", text.replace(row, glued))
+
+    assert setup.parse(doc) == Parsed("parsed", None, periods=2, lines=11)
+    assert _fig_lines(setup, doc) == _fig_lines(setup, plain)
+
+
+def test_a_fig_amount_after_a_digit_and_full_stop_is_not_read(setup: Setup) -> None:
+    """A full stop after a digit means the match would start inside a number."""
+    setup.register(FIG)
+    text = fixture("fig_history.txt")
+    row = "August 15, 2045 » figshop » Fig tag: Food   15.15 CAD\n"
+    assert text.count(row) == 1
+    doc = setup.file(FIG_HISTORY, text.replace(row, row.replace("15.15", "1.15.15")))
+
+    assert setup.parse(doc) == Parsed("unparsed", "not_recognised")
+
+
 def test_a_fig_letter_that_is_not_a_history_is_unparsed(setup: Setup) -> None:
     setup.register(FIG)
     letter = "Fig sample letter\n\nA note about your wallet\n\nWallet key\n"
@@ -592,6 +704,6 @@ def test_the_new_parsers_register_as_hint_setting() -> None:
     assert registered == {
         "olive.statement": ("1", True),
         "olive.statement_older": ("2", True),
-        "fig.history": ("1", True),
+        "fig.history": ("2", True),
         "hazel.activity": ("1", True),
     }

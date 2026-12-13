@@ -25,8 +25,16 @@ extractor can drop between cells, is ignored.
 
 - Which side: the send verb (a transfer or a direct debit) and a card transaction
   take money out, a transfer with no verb brings it in, the swap verb converts
-  between two balances, and a card check moves nothing and gives no line. Anything
-  else is ``NotRecognised``.
+  between two balances, and a card check moves nothing and gives no line. The refund
+  verb on a card transaction brings money back in. The hold verb on a card
+  transaction is a purchase not yet posted: it gives no line, and a later history
+  that shows it posted reads it. Anything else is ``NotRecognised``.
+- A swap in one currency is a move into or out of a pot inside the wallet: the
+  money stays in the wallet, so it gives no line, like a card check. It must print
+  a zero fee, the arrived amount equal to what left, and a name that is not a
+  target currency; any other one-currency swap is ``NotRecognised``.
+- A refund is one line of the amount, with no counterparty (a card merchant is not
+  one). A refund with a fee or across currencies is ``NotRecognised``.
 - Roles. The bottom holds the fee, so it is never smaller than the fee or the
   arrived amount. With one currency the bottom is the largest amount, and the fee is
   read by its cell: the fee column sits left of the amount column, so on a line
@@ -81,8 +89,10 @@ ISSUER: Final = "fig"
 ACCOUNT_KIND: Final = "wallet"
 _DATE: Final = r"[A-Z][a-z]+ \d{1,2}, \d{4}"
 _MONTH: Final = re.compile(r"[A-Z][a-z]+ \d{4}(?:\s.*)?")
-# An amount and its currency; a stray stamp letter may sit right before the digits.
-_MONEY: Final = re.compile(r"(?<![\d.,])(\d[\d,]*(?:\.\d+)?) ([A-Z]{3})\b")
+# An amount and its currency; a stray stamp letter, or the full stop that ends the
+# stamp, may sit right before the digits. A digit or a comma there, or a full stop
+# after a digit, means the match would start inside another number.
+_MONEY: Final = re.compile(r"(?<![\d,])(?<!\d\.)(\d[\d,]*(?:\.\d+)?) ([A-Z]{3})\b")
 # The layout's shapes: the owner's identities file gives his own histories', these
 # defaults are the synthetic fixture's invented ones.
 _SHAPES: Final = {
@@ -99,6 +109,8 @@ _SHAPES: Final = {
 SWAP_VERB: Final = "Swapped"
 SEND_VERB: Final = "Pushed"
 CHECK_VERB: Final = "Card probed"
+REFUND_VERB: Final = "Paid back"
+HOLD_VERB: Final = "On hold"
 SWAP: Final = "figswap"
 SHOP: Final = "figshop"
 PULL: Final = "figpull"
@@ -117,7 +129,7 @@ def _separator() -> str:
     return layout("fig.history.separator", "»")
 
 
-Side = Literal["in", "out", "conversion", "check"]
+Side = Literal["in", "out", "conversion", "check", "refund", "hold"]
 
 
 @dataclass(frozen=True)
@@ -201,6 +213,10 @@ def _side(block: _Block) -> Side:
         return "conversion"
     if verb == _real(CHECK_VERB) and kind == _real(SHOP):
         return "check"
+    if verb == _real(REFUND_VERB) and kind == _real(SHOP):
+        return "refund"
+    if verb == _real(HOLD_VERB) and kind == _real(SHOP):
+        return "hold"
     if verb == _real(SEND_VERB) and kind in (_real(SEND), _real(PULL)):
         return "out"
     if verb is None and kind == _real(SHOP):
@@ -307,6 +323,8 @@ def _lines(block: _Block, registered: RegisteredAccount) -> list[ParsedLine]:
         if any(each.value for each in block.money):
             raise NotRecognised("a card check that moves money")
         return []
+    if side == "hold":
+        return []
     fee, arrived, bottom = _roles(block.cells)
     make = _Lines(block, registered)
     name = block.name or None
@@ -315,9 +333,15 @@ def _lines(block: _Block, registered: RegisteredAccount) -> list[ParsedLine]:
         if fee.value or crossed:
             raise NotRecognised("an incoming Fig transfer with a fee")
         return [make.line(bottom.value, bottom.currency, counterparty=name)]
+    if side == "refund":
+        if fee.value or crossed:
+            raise NotRecognised("a Fig refund with a fee or across currencies")
+        return [make.line(bottom.value, bottom.currency)]
     principal = bottom.value - fee.value
     if side == "conversion":
         target = _shape("fig.history.target").fullmatch(block.name)
+        if not crossed and target is None and not fee.value and arrived == bottom:
+            return []  # a move between the wallet's own pots
         if target is None or target["currency"] != arrived.currency or not crossed:
             raise NotRecognised("a Fig conversion without its target currency")
         found = [
@@ -400,7 +424,7 @@ PARSER: Final = register_parser(
         parser_id="fig.history",
         issuer=ISSUER,
         format="pdf",
-        version="1",
+        version="2",
         parse=parse,
         filing_date=filing_date,
         sets_hints=True,
