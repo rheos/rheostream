@@ -92,7 +92,7 @@ SOURCES: dict[str, Source] = {
     ),
     "Fig transaction history PDF": Source(
         "fig/2045-08-history.pdf", "fig_history.txt",
-        "fig.history", "1", (FIG,),
+        "fig.history", "2", (FIG,),
     ),
     "Olive statement (version 1)": Source(
         "olive/2054-10-30.pdf", "olive_statement_current.txt",
