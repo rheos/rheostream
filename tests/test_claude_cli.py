@@ -1201,6 +1201,8 @@ def test_structured_output_in_one_code_fence_is_read(
         f"{_FENCE}json\n[true]\n{_FENCE}",
         "[" * 100_000 + "]" * 100_000,
         f"{_FENCE}json\n" + "[" * 100_000 + "]" * 100_000 + f"\n{_FENCE}",
+        '{"ok": true, "n": ' + "9" * 5_000 + "}",
+        f'{_FENCE}json\n{{"ok": true, "n": ' + "9" * 5_000 + f"}}\n{_FENCE}",
     ],
     ids=[
         "text-before",
@@ -1216,6 +1218,8 @@ def test_structured_output_in_one_code_fence_is_read(
         "fenced-array-misses-the-schema",
         "nested-too-deep",
         "fenced-nested-too-deep",
+        "integer-past-the-limit",
+        "fenced-integer-past-the-limit",
     ],
 )
 def test_structured_output_only_a_whole_fence_around_json_is_forgiven(
