@@ -464,7 +464,10 @@ the letter and answers; **Checking** extracts what the draft claims and checks e
 named tool, each property tied to a project, and each narrated incident against the
 profile and the offered anecdotes, with one corrective redraft when something is
 flagged; **Tidying** runs a style lint and one repair pass, kept only when it leaves
-fewer findings. The posting is untrusted source material. When no questions were
+fewer findings. The lint is a fixed set of rules: punctuation and markup, stock
+phrases and banned words, a label in front of a sentence ("One question:", "On
+overlap,"), an announced disclosure, a closing saying, emphasis words, and a sentence
+or paragraph that runs long. The posting is untrusted source material. When no questions were
 entered, items the posting asks applicants to include become the questions. By
 default the cover letter answers every question itself, since most forms have one
 cover letter box; with `separate_answers` set on the request (the "answer each

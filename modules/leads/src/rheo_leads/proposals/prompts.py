@@ -20,10 +20,10 @@ from typing import Any, Final
 
 from rheo_leads.proposals.profile import Anecdote, ProposalPolicy
 
-PROMPT_VERSION: Final = "jobproposal.4"
+PROMPT_VERSION: Final = "jobproposal.5"
 # Bump when the analysis contract or the stage list changes; kept on the findings so
 # a weak letter can be traced to the pipeline that wrote it.
-GATE_VERSION: Final = 7
+GATE_VERSION: Final = 8
 
 ANALYSIS_KEYS: Final = (
     "client_voice",
@@ -310,14 +310,24 @@ Already modelled."), and never append a verbless fragment as a coda. One declara
 "earns its keep"; the shape family ("the shape your X needs", "the right shape", "shapes the \
 rest", "shapes the whole build"); the clean family ("keep the hire clean", "is clean"); \
 "load-bearing"; "my strong ground", "strong suit", "wheelhouse", "bread and butter"; "since you \
-asked"; "I move fast"; "no ramp-up needed"; "happy to ..."; label openers ("One note:", "Quick \
-note:", "On X:", "Heads up:"); "exactly the kind of". Say the plain thing the phrase was \
-standing in for, or cut it.
+asked"; "I move fast"; "no ramp-up needed"; "happy to ..."; "exactly the kind of". Say the \
+plain thing the phrase was standing in for, or cut it.
+- Never put a label in front of a sentence: "One note:", "Quick note:", "Heads up:", "The \
+problem:", "The short version:", a memo opener ("On X:", "On X,", "Regarding X,", "For the X \
+you describe:"), or an announcement of the question ("One question:", "One question on the \
+storage side:", "One decision drives the whole build:"). Start with the sentence itself, and \
+ask the closing question directly.
+- No sentence over 45 words. A sentence that lists a system's parts after a colon is a spec \
+sheet in one breath: say the one part this client cares about, or split it.
+- Never land a paragraph on a general saying ("that is the difference between a demo and a \
+product", "that's the whole point"). End on the fact.
+- Cut emphasis words that claim a contrast nobody raised: actually, genuinely, truly, literally.
 - Never use these AI-tell words: delve, tapestry, vibrant, crucial, comprehensive, meticulous, \
 embark, robust, seamless, groundbreaking, leverage, synergy, transformative, paramount, \
 multifaceted, myriad, cornerstone, reimagine, empower, catalyst, invaluable, bustling, nestled, \
 realm. Never open on "in today's", "plays a crucial role", "I hope this helps", or a candour \
-announcement ("Let me be direct:", "I'll be honest:", "Two gaps, named straight.").
+announcement ("Let me be direct:", "I'll be honest:", "One honest thing to name:", "worth \
+stating up front", "Two gaps, named straight."). State the thing; do not announce it.
 - Never open a paragraph on a reflective signpost ("what stands out to me here", "the part I \
 keep coming back to", "what gets me about this"). Lead with the substance.
 - Never flatten analogical evidence into identity. "Same terrain", "same infrastructure you \
@@ -462,6 +472,11 @@ You ARE licensed to make these structural edits, but ONLY where a finding asks f
   of what IS. Rewriting the sentence to do this is expected, not a violation.
 - Rewrite an opening sentence that asserts fit or fronts an abstract noun with the verb stranded.
 - Delete a phrase that announces a disclosure, keeping the content after it.
+- Delete a label standing in front of a sentence and start with the sentence itself. A closing
+  question stays, asked directly.
+- Split a sentence that runs long into two sentences, or cut a clause from it.
+- Delete a sentence that lands on a general saying, or cut it back to the fact in it.
+- Delete a flagged emphasis word, and replace a flagged banned word with a plain one.
 - Turn a chopped two-beat motto into a full sentence.
 - Replace an em dash with a comma, colon, or period.
 - Replace markdown link syntax with the plain domain.
@@ -754,7 +769,8 @@ def format_analysis(analysis: Mapping[str, Any]) -> str:
         "\nCLOSING: End with one sharp, specific question that shows you actually "
         "read the brief — not 'let me know if you have questions', but something that "
         "reframes what the real test is or surfaces the key decision the client needs "
-        "to make."
+        "to make. Ask it directly: no label in front of it ('One question:', 'One "
+        "decision drives the build:')."
     )
     return "\n".join(parts)
 

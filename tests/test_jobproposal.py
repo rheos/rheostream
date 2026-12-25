@@ -200,6 +200,117 @@ def test_the_lint_finds_tells_per_section_and_across_the_draft() -> None:
     )
 
 
+def test_the_lint_finds_labels_announcements_sayings_and_long_sentences() -> None:
+    def found(letter: str) -> list[tuple[str, str]]:
+        return [
+            (f["rule"], f["excerpt"]) for f in gate.style_lint(Draft(letter=letter))
+        ]
+
+    # A label in front of the sentence it announces, in each of its forms.
+    for letter, label in (
+        (
+            "One question on the storage side: do you keep the raw files?",
+            "One question on the storage side:",
+        ),
+        (
+            "One decision drives the whole build: who owns the schema?",
+            "One decision drives the whole build:",
+        ),
+        ("A quick note: the tests are thin.", "A quick note:"),
+        ("Quick note, the tests are thin.", "Quick note,"),
+        ("The problem: orders arrive twice.", "The problem:"),
+        ("On overlap, I work Pacific mornings.", "On overlap,"),
+        ("Regarding hours: I work mornings.", "Regarding hours:"),
+        (
+            "For the agent that messages clients: Example Shop waits for approval.",
+            "For the agent that messages clients:",
+        ),
+        ("The storefront is live. Heads up that the API is rate limited.", "Heads up"),
+    ):
+        assert found(letter) == [("label_opener", label)], letter
+    # An ordinary phrase, a heading over a list and a sentence with a colon stay.
+    for kept in (
+        "On mobile, the layout collapses to one column.",
+        "On Monday, I can start the audit.",
+        "On Example Cloud, I have shipped row-level security.",
+        "On a smaller scale, Example Shop parses a recipe into ingredients.",
+        "For example: the importer retries three times.",
+        "For this build I'd plan three stages: discovery, build and handover.",
+        "The stages:\n- Discovery\n- Build",
+        "The full video is here: example.com/video",
+        "About 40 hours, give or take.",
+        "A request that fails is retried: three attempts, then a dead letter.",
+        "The client asked one question: could it run offline?",
+    ):
+        assert found(kept) == [], kept
+
+    # A disclosure that is announced. Inside a label it is the label's one finding.
+    for letter, phrase in (
+        ("To be fully transparent, I have not used Rust.", "To be fully transparent"),
+        ("Honestly, the tests are thin.", "Honestly"),
+        (
+            "It is worth stating up front that I work mornings.",
+            "worth stating up front",
+        ),
+        (
+            "I work mornings, so there are no surprises later.",
+            "so there are no surprises",
+        ),
+    ):
+        assert found(letter) == [("candour_announcement", phrase)], letter
+    assert found("One honest thing to name: I bill against what ships.") == [
+        ("label_opener", "One honest thing to name:")
+    ]
+
+    # A closing saying is quoted whole, so the repair can cut all of it.
+    saying = (
+        "State that survives a restart is the difference between a demo and a tool."
+    )
+    assert found(f"Example Shop keeps its state in Postgres. {saying}") == [
+        ("aphorism", saying)
+    ]
+    assert found("I read what the client actually wrote.") == [
+        ("intensifier", "actually")
+    ]
+    # "exactly" carries meaning often enough to stay.
+    assert found("Each winning bid settles exactly once.") == []
+    assert found("This is a robust pipeline that leverages Postgres.") == [
+        ("banned_word", "robust"),
+        ("banned_word", "leverages"),
+    ]
+
+    # A sentence past 45 words is quoted whole; one at the limit passes.
+    at_limit = " ".join(["word"] * 45) + "."
+    over = " ".join(["word"] * 46) + "."
+    assert found(at_limit) == []
+    assert found(f"The short sentence comes first. {over}") == [("long_sentence", over)]
+
+    # Every new rule reaches the repair with its instruction and its excerpt.
+    block = gate.repair_block(
+        gate.style_lint(
+            Draft(
+                letter=(
+                    "One question on the storage side: do you actually keep the raw "
+                    f"files? {saying} This is a robust pipeline. {over}"
+                )
+            )
+        )
+    )
+    assert "label standing in front of the sentence" in block
+    assert '"One question on the storage side:"' in block
+    assert "lands on a general saying" in block and f'"{saying}"' in block
+    assert "Delete each flagged emphasis word" in block and '"actually"' in block
+    assert "with a plain one" in block and '"robust"' in block
+    assert "runs over 45 words" in block and f'"{over}"' in block
+    assert set(gate._REPAIR_INSTRUCTIONS) >= {
+        "label_opener",
+        "long_sentence",
+        "aphorism",
+        "intensifier",
+        "banned_word",
+    }
+
+
 def test_a_clean_draft_has_no_findings_and_no_repair() -> None:
     clean = Draft(
         letter="The storefront takes payments. Which checkout do you run today?"

@@ -2,11 +2,13 @@
 check of what a model extracted from the draft.
 
 **Style.** :func:`style_lint` runs deterministic AI-tell and format rules per section
-(the cover letter, then each answer), apply-form bookkeeping a client must never read
-among them, plus three whole-draft rules: contrast density, a long letter, and a
-letter sentence an answer repeats. :func:`repair_block` turns the
-findings into one targeted instruction for the repair pass, so the lint enforces
-rather than advises.
+(the cover letter, then each answer): punctuation and markup, stock phrases, a label
+standing in front of a sentence, an announced disclosure, a closing saying, a filler
+intensifier, a banned word, a sentence or paragraph that runs long, and apply-form
+bookkeeping a client must never read. Three whole-draft rules follow: contrast
+density, a long letter, and a letter sentence an answer repeats.
+:func:`repair_block` turns the findings into one targeted instruction for the repair
+pass, so the lint enforces rather than advises.
 
 **Accuracy.** A model extracts the named entities the draft claims, the properties it
 ties to each project, and the past incidents it narrates (:data:`EXTRACTOR_RULES`).
@@ -416,15 +418,37 @@ _CONTRAST_RES: Final = (
     re.compile(r"\brather than\b", re.IGNORECASE),
     re.compile(r"\binstead of\b", re.IGNORECASE),
 )
-_CANDOUR_PHRASES: Final = (
-    "named straight",
-    "let me be direct",
-    "to be fully transparent",
-    "i need to be honest",
-    "i'll be honest",
-    "two gaps",
-    "straight on the",
-    "honestly:",
+# A phrase that announces a disclosure instead of making it. One pattern per family,
+# so "One honest thing to name:" fires as surely as "I'll be honest".
+_CANDOUR_RES: Final = (
+    re.compile(r"\bnamed straight\b", re.IGNORECASE),
+    re.compile(r"\blet me be (?:direct|honest|candid|frank|clear)\b", re.IGNORECASE),
+    re.compile(
+        r"\bI(?:'ll| will| need to| have to| want to) be honest\b", re.IGNORECASE
+    ),
+    re.compile(
+        r"\bto be (?:fully |completely |totally |perfectly )?"
+        r"(?:honest|candid|frank|transparent|upfront|up front|straight)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:honestly|frankly|candidly)\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:one |an? |the |my )?honest "
+        r"(?:thing|note|answer|version|caveat|truth|take)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:thing|point|caveat|gap)s? to name\b", re.IGNORECASE),
+    re.compile(r"\btwo gaps\b", re.IGNORECASE),
+    re.compile(r"\bstraight on the\b", re.IGNORECASE),
+    re.compile(r"\bfull disclosure\b", re.IGNORECASE),
+    re.compile(
+        r"\bworth (?:naming|stating|flagging|settling|saying) up ?front\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bso there are no surprises\b", re.IGNORECASE),
+    re.compile(
+        r"\bin the interest of (?:transparency|honesty|candou?r)\b", re.IGNORECASE
+    ),
 )
 # A terminator only ends a sentence before whitespace or the end, so a dot inside a
 # word (Node.js, example.com, 3.5x) is not a boundary.
@@ -464,11 +488,6 @@ _TIC_PHRASE_RES: Final = (
     re.compile(r"\bwhere it counts\b", re.IGNORECASE),
     re.compile(r"\bin (?:meaningful|important) ways\b", re.IGNORECASE),
     re.compile(r"\bworth correcting\b", re.IGNORECASE),
-    re.compile(
-        r"^(?:one|quick|small|a quick) (?:note|thing|caveat|point)s?\s*[:,]",
-        re.IGNORECASE | re.MULTILINE,
-    ),
-    re.compile(r"^heads up\b", re.IGNORECASE | re.MULTILINE),
     re.compile(r"\bsame terrain\b", re.IGNORECASE),
     re.compile(r"\bsame infrastructure\b", re.IGNORECASE),
     re.compile(
@@ -477,6 +496,100 @@ _TIC_PHRASE_RES: Final = (
     ),
     re.compile(r"\bexactly the (?:layer|space|problem|work) I\b", re.IGNORECASE),
 )
+# A label standing in front of the sentence it announces. A sentence start is the
+# start of a line or the space after a terminator, and the label's colon is followed
+# by text on the same line, so a heading line over a list is left alone.
+_SENTENCE_START: Final = r"(?:^|(?<=[.!?]\s))"
+_LABEL_COLON: Final = r":(?=[ \t]+\S)"
+_LABEL_OPENER_RES: Final = (
+    # A counted label: "One question that sets the architecture early:", "One
+    # decision drives the whole look:".
+    re.compile(
+        _SENTENCE_START
+        + r"(?:One|Two|Quick|Small|First|Last|Final|Just one)(?: [\w'-]+){0,2}? "
+        + r"(?:question|thing|decision|choice|note|caveat|point|detail|ask|flag|gap"
+        + r"|risk|request|concern)s?\b[^.!?:\n]{0,80}"
+        + _LABEL_COLON,
+        re.MULTILINE,
+    ),
+    # The same label behind an article, kept to the nouns that only ever announce.
+    re.compile(
+        _SENTENCE_START
+        + r"(?:A|Another|Just a)(?: (?:quick|small|short|last|final|side))? "
+        + r"(?:question|thing|note|caveat|point|detail|flag)s?\b[^.!?:\n]{0,80}"
+        + _LABEL_COLON,
+        re.MULTILINE,
+    ),
+    re.compile(
+        _SENTENCE_START
+        + r"(?:One|Quick|Small|A quick) (?:note|thing|caveat|point)s?\s*,",
+        re.MULTILINE,
+    ),
+    re.compile(_SENTENCE_START + r"Heads up\b", re.MULTILINE),
+    # A short verbless label: "The problem:", "The honest version:", "Bottom line:".
+    re.compile(
+        _SENTENCE_START
+        + r"(?:The|Short|Bottom|Quick|Honest|Real|Net)(?: [\w'-]+){0,2}"
+        + _LABEL_COLON,
+        re.MULTILINE,
+    ),
+    # A memo opener: "On overlap, ...", "Regarding hours: ...". An ordinary phrase is
+    # left: one that opens with a determiner ("On a smaller scale,", "On my side,"),
+    # a name ("On Monday,", "On Supabase,"), or a common place or time ("On mobile,").
+    re.compile(
+        _SENTENCE_START
+        + r"(?:On|Regarding|As for|As to|Concerning|With regard to) "
+        + r"(?!(?:a|an|the|my|our|your|their|its|this|that|these|those|top|average"
+        + r"|balance|paper|time|occasion|reflection|second|mobile|desktop|web|iOS"
+        + r"|launch|day|weekdays|weekends|production|staging|completion|approval"
+        + r"|delivery|request|acceptance|receipt|arrival|merge|deploy|push|sign-off"
+        + r"|each|every|any|all|both|one|some)\b)"
+        + r"[a-z][\w'-]*(?: [\w'-]+){0,2}(?:,(?=\s)|"
+        + _LABEL_COLON
+        + r")",
+        re.MULTILINE,
+    ),
+    # "For the agent that messages clients: ..." A clause with its own subject or
+    # verb ("For this build I'd plan three stages: ...") is a sentence, not a label.
+    re.compile(
+        _SENTENCE_START
+        + r"For (?!(?:example|instance|context|reference|now|scale)\b)"
+        + r"(?![^:\n]*\b(?:I|I'd|I'll|you|we|it|is|are|was|were)\b)"
+        + r"[^.!?:,\n]{1,70}"
+        + _LABEL_COLON,
+        re.MULTILINE,
+    ),
+)
+# A closing saying: the general line a paragraph lands on in place of a fact.
+_APHORISM_RES: Final = (
+    re.compile(
+        r"\b(?:is|are|was|were|that's|that is|it's|it is) the difference between\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:is|are) what separates?\b", re.IGNORECASE),
+    re.compile(
+        r"\bthat(?:'s| is) the (?:whole |entire |real )?"
+        r"(?:point|job|game|trick|test)\b",
+        re.IGNORECASE,
+    ),
+)
+# Emphasis words that claim a contrast nobody raised ("what actually ships").
+_INTENSIFIER_RE: Final = re.compile(
+    r"\b(?:actually|genuinely|truly|literally)\b", re.IGNORECASE
+)
+# The drafting rules' own banned list, so the lint enforces what the prompt asks.
+_BANNED_WORD_RE: Final = re.compile(
+    r"\b(?:delv(?:e|es|ed|ing)|tapestry|vibrant|crucial|comprehensive|meticulous(?:ly)?"
+    r"|embark(?:s|ed|ing)?|robust|seamless(?:ly)?|groundbreaking"
+    r"|leverag(?:e|es|ed|ing)|synerg(?:y|ies)|transformative|paramount|multifaceted"
+    r"|myriad|cornerstone|reimagin(?:e|es|ed|ing)|empower(?:s|ed|ing)?|catalyst"
+    r"|invaluable|bustling|nestled|realm)\b"
+    r"|\bin today's\b|\bplays? a crucial role\b|\bI hope this helps\b",
+    re.IGNORECASE,
+)
+# A sentence past this is a spec sheet in one breath. The owner's own example
+# letters run to the mid-forties at most.
+_LONG_SENTENCE_WORDS: Final = 45
 # The owner's apply-form bookkeeping: an hourly figure squared with the fixed total,
 # or what the platform's form shows. The client never needs any of it. Every other
 # figure (a quote, a ledger that matches to the cent, a checkout form's prices) is
@@ -546,6 +659,10 @@ def _sentence_at(text: str, pos: int) -> str:
     return text[start : end.end() if end else len(text)].strip()
 
 
+def _overlaps(span: tuple[int, int], taken: Sequence[tuple[int, int]]) -> bool:
+    return any(span[0] < end and start < span[1] for start, end in taken)
+
+
 def _paragraphs(section: str) -> list[str]:
     paras: list[str] = []
     current: list[str] = []
@@ -558,6 +675,22 @@ def _paragraphs(section: str) -> list[str]:
     if current:
         paras.append("\n".join(current))
     return paras
+
+
+def _sentences(text: str) -> list[str]:
+    """The section's sentences. A line break ends one, and a dot after a titlecase
+    abbreviation ("Dr.", "e.g.") does not."""
+    out: list[str] = []
+    for line in text.splitlines():
+        start = 0
+        for m in _TERMINAL_SPLIT_RE.finditer(line):
+            head = line[start : m.start()].split()
+            if head and head[-1].rstrip(".").casefold() in _ABBREVIATIONS:
+                continue
+            out.append(line[start : m.end()].strip())
+            start = m.end()
+        out.append(line[start:].strip())
+    return [sentence for sentence in out if sentence]
 
 
 def _sentence_keys(text: str) -> list[tuple[str, str]]:
@@ -607,19 +740,49 @@ def _lint_section(text: str, location: str) -> list[dict[str, str]]:
             remainder = (opening[boundary.end() :] + " " + " ".join(paras[1:])).strip()
             if 1 <= len(words) <= 3 and remainder and re.search(r"\w", remainder):
                 findings.append(_finding("mantra_fragment", location, opening))
-    lower = text.lower()
-    findings += [
-        _finding("candour_announcement", location, phrase)
-        for phrase in _CANDOUR_PHRASES
-        if phrase in lower
-    ]
+    # One finding per stretch of text: a label is found once however many patterns
+    # trip on it, and a disclosure announced inside a label is the label's finding.
+    labels: list[tuple[int, int]] = []
+    for rex in _LABEL_OPENER_RES:
+        for m in rex.finditer(text):
+            if not _overlaps(m.span(), labels):
+                labels.append(m.span())
+                findings.append(_finding("label_opener", location, m.group(0)))
+    announced: list[tuple[int, int]] = []
+    for rex in _CANDOUR_RES:
+        for m in rex.finditer(text):
+            if not _overlaps(m.span(), labels) and not _overlaps(m.span(), announced):
+                announced.append(m.span())
+                findings.append(_finding("candour_announcement", location, m.group(0)))
     for i, para in enumerate(paras, start=1):
         if len(para.split()) > _LONG_PARA_WORDS:
             findings.append(_finding("long_paragraph", f"{location}/para:{i}", para))
+    for sentence in _sentences(text):
+        if len(sentence.split()) > _LONG_SENTENCE_WORDS:
+            findings.append(
+                _finding("long_sentence", location, sentence, _SENTENCE_EXCERPT_LEN)
+            )
     for rex in _TIC_PHRASE_RES:
         findings += [
             _finding("tic_phrase", location, m.group(0)) for m in rex.finditer(text)
         ]
+    sayings: set[str] = set()
+    for rex in _APHORISM_RES:
+        for m in rex.finditer(text):
+            sentence = _sentence_at(text, m.start())
+            if sentence not in sayings:
+                sayings.add(sentence)
+                findings.append(
+                    _finding("aphorism", location, sentence, _SENTENCE_EXCERPT_LEN)
+                )
+    findings += [
+        _finding("intensifier", location, m.group(0))
+        for m in _INTENSIFIER_RE.finditer(text)
+    ]
+    findings += [
+        _finding("banned_word", location, m.group(0))
+        for m in _BANNED_WORD_RE.finditer(text)
+    ]
     seen: set[str] = set()
     for rex in _RECONCILIATION_ANCHORS:
         for m in rex.finditer(text):
@@ -707,6 +870,28 @@ _REPAIR_INSTRUCTIONS: Final[Mapping[str, str]] = {
     "candour_announcement": (
         "Delete the phrase that ANNOUNCES a disclosure; keep the content after it."
     ),
+    "label_opener": (
+        "Each flagged phrase is a label standing in front of the sentence it "
+        'announces ("One question on the storage side:", "The honest version:", "On '
+        'overlap,"). Delete the label and start with the sentence itself, reworded '
+        "only as far as it needs to stand alone. A closing question stays a "
+        "question, asked directly. Leave a flagged phrase that is an ordinary part "
+        'of its sentence (a place, a time, a platform: "On mobile, ...").'
+    ),
+    "long_sentence": (
+        "Each flagged sentence runs over 45 words. Split it at a natural seam into "
+        "two sentences, or cut a clause. Do not add new claims, and do not join the "
+        "halves with a semicolon."
+    ),
+    "aphorism": (
+        "Each flagged sentence lands on a general saying in place of a fact. Delete "
+        "the sentence, or cut it back to the concrete statement already in it."
+    ),
+    "intensifier": (
+        'Delete each flagged emphasis word ("actually", "genuinely", "truly", '
+        '"literally") and leave the rest of its sentence as it is.'
+    ),
+    "banned_word": ("Replace each flagged word or phrase with a plain one, or cut it."),
     "long_paragraph": (
         "This paragraph runs over 90 words. Split it or cut it down. Do not add new "
         "claims."
@@ -714,10 +899,9 @@ _REPAIR_INSTRUCTIONS: Final[Mapping[str, str]] = {
     "tic_phrase": (
         'Replace each flagged phrase (a rhythm standing in for a statement: "earns '
         'its keep", the shape family, a spine/backbone metaphor, "keep it clean", '
-        '"since you asked", "I move fast", "no ramp-up needed", "happy to", a label '
-        'opener like "One note:", or an identity-overclaim ("same terrain", "same '
-        'infrastructure", "exactly the layer I…")) with the plain statement it stood '
-        "in for, or delete it."
+        '"since you asked", "I move fast", "no ramp-up needed", "happy to", or an '
+        'identity-overclaim ("same terrain", "same infrastructure", "exactly the '
+        'layer I…")) with the plain statement it stood in for, or delete it.'
     ),
     "pricing_reconciliation": (
         "Each flagged sentence may be the developer's own bookkeeping: what the "
@@ -744,7 +928,18 @@ _REPAIR_INSTRUCTIONS: Final[Mapping[str, str]] = {
 }
 # Rules whose fix needs the flagged words themselves.
 _QUOTE_EXCERPTS: Final = frozenset(
-    {"tic_phrase", "rhetorical_fragment", "duplicate_answer", "pricing_reconciliation"}
+    {
+        "tic_phrase",
+        "rhetorical_fragment",
+        "duplicate_answer",
+        "pricing_reconciliation",
+        "label_opener",
+        "long_sentence",
+        "aphorism",
+        "intensifier",
+        "banned_word",
+        "candour_announcement",
+    }
 )
 
 
