@@ -1172,8 +1172,9 @@ def _structured_event(
         f'{_FENCE}json\n{{"ok": true}}\n{_FENCE}',
         f'{_FENCE}\n{{"ok": true}}\n{_FENCE}',
         f'\n{_FENCE}JSON \r\n{{\n  "ok": true\n}}\r\n{_FENCE}\n',
+        f'{_FENCE}json\n{{"ok": true, "note": "use {_FENCE}py blocks"}}\n{_FENCE}',
     ],
-    ids=["json-fence", "bare-fence", "padded-crlf"],
+    ids=["json-fence", "bare-fence", "padded-crlf", "backticks-in-a-string"],
 )
 def test_structured_output_in_one_code_fence_is_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, result: str
@@ -1181,7 +1182,7 @@ def test_structured_output_in_one_code_fence_is_read(
     """A model told to answer with a bare object still fences it now and then."""
     event = _structured_event(monkeypatch, tmp_path, result)
     assert event.type == "final_output"  # type: ignore[attr-defined]
-    assert event.structured == {"ok": True}  # type: ignore[attr-defined]
+    assert event.structured["ok"] is True  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize(
@@ -1193,6 +1194,13 @@ def test_structured_output_in_one_code_fence_is_read(
         f'{_FENCE}json\n{{"ok": "nope"}}\n{_FENCE}',
         f'{_FENCE}json {{"ok": true}} {_FENCE}',
         f'{_FENCE}json\n{{"ok": true}}',
+        "\n".join([f'{_FENCE}json\n{{"ok": true}}\n{_FENCE}'] * 2),
+        f'{_FENCE}`json\n{{"ok": true}}\n{_FENCE}`',
+        '~~~json\n{"ok": true}\n~~~',
+        f"{_FENCE}json\n\n{_FENCE}",
+        f"{_FENCE}json\n[true]\n{_FENCE}",
+        "[" * 100_000 + "]" * 100_000,
+        f"{_FENCE}json\n" + "[" * 100_000 + "]" * 100_000 + f"\n{_FENCE}",
     ],
     ids=[
         "text-before",
@@ -1201,6 +1209,13 @@ def test_structured_output_in_one_code_fence_is_read(
         "fenced-schema-mismatch",
         "one-line",
         "unclosed",
+        "two-fences",
+        "four-backticks",
+        "tilde-fence",
+        "empty-body",
+        "fenced-array-misses-the-schema",
+        "nested-too-deep",
+        "fenced-nested-too-deep",
     ],
 )
 def test_structured_output_only_a_whole_fence_around_json_is_forgiven(

@@ -353,12 +353,15 @@ def _parse_structured(result: object) -> JsonValue | None:
             return cast(JsonValue, json.loads(result))
         except json.JSONDecodeError:
             pass
+        except RecursionError:
+            # Nested too deep to read: unparsed, never an exception out of poll().
+            return None
         fenced = _FENCED_REPLY_RE.match(result)
         if fenced is None:
             return None
         try:
             return cast(JsonValue, json.loads(fenced.group("body")))
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             return None
     if isinstance(result, dict | list | str | bool | int | float) or result is None:
         return cast(JsonValue, result)

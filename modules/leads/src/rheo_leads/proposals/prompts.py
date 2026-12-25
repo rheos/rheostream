@@ -10,7 +10,8 @@ rules name fictional projects only.
 
 **The posting is untrusted.** It is placed after every rule, introduced as data, and
 the analysis fields that reach the draft come from the model's reading of it, not from
-the posting's own words as instructions.
+the posting's own words as instructions. Only a task's reply-format line follows it,
+and every reply is checked against a schema whatever the posting says.
 """
 
 import re
