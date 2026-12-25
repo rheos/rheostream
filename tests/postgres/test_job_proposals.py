@@ -346,7 +346,7 @@ def test_a_draft_is_stored_as_sections_with_findings_and_progress(
     assert got.findings["accuracy"][0]["verdict"] == "whitelisted"
     assert got.findings["style"] == []
     assert got.model_id == "claude_cli:default"
-    assert got.prompt_version == "jobproposal.3/profile.1"
+    assert got.prompt_version == "jobproposal.4/profile.1"
     assert drafting.model.roles == ["analysis", "draft", "gate"]
     # Every call ran as the profile's owner, tool-less, and left nothing behind.
     assert {t["account_id"] for t in drafting.tokens.issued} == {
