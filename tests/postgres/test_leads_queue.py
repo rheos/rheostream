@@ -35,6 +35,7 @@ FIELDS = (
     "client_rating",
     "client_reviews",
     "client_hire_rate",
+    "saved",
 )
 
 
@@ -282,6 +283,34 @@ def assess(
             "author": "human",
         },
     )
+
+
+def test_saved_only_keeps_the_jobs_saved_on_the_platform(intake: Intake) -> None:
+    """The filter runs before the limit, so a saved job far down the score order
+    is on the first page; it combines with the cap filter, and a ref ignores it."""
+    setup(intake)
+    job_pipeline(intake)
+    capture(intake, "plain", {"subject": "Never saved"})
+    capture(intake, "kept", {"subject": "Saved low fit", "saved": "true"})
+    capture(intake, "dropped", {"subject": "Unsaved again", "saved": "false"})
+    capture(
+        intake,
+        "crowd",
+        {"subject": "Saved and crowded", "saved": "true", "proposal_count": "51"},
+    )
+    titles = cards(intake)
+    assess(intake, titles["Never saved"]["ref"], "high")
+    assess(intake, titles["Saved low fit"]["ref"], "low")
+
+    def order(**query: Any) -> list[str]:
+        return [r["title"] for r in ok(intake, "ui.queue", **query).items]
+
+    assert order(limit=1, sort="score") == ["Never saved"]
+    assert order(limit=1, sort="score", saved_only=True) == ["Saved low fit"]
+    assert sorted(order(saved_only=True)) == ["Saved and crowded", "Saved low fit"]
+    assert order(saved_only=True, hide_full=True) == ["Saved low fit"]
+    plain = titles["Never saved"]["ref"]
+    assert order(ref=plain, saved_only=True) == ["Never saved"], "a ref ignores filters"
 
 
 def test_score_sort_and_cap_filter_apply_before_the_limit(intake: Intake) -> None:

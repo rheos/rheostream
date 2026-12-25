@@ -565,6 +565,7 @@ export function queueScope(catalog: Row[], query: ScreenProps["query"]) {
     ? (query.stage ?? defaultStage)
     : defaultStage;
   const hideFull = query.full !== "show";
+  const savedOnly = query.saved === "only";
   const sort: Sort = query.sort === "newest" ? "newest" : "score";
   return {
     pipelines,
@@ -576,6 +577,7 @@ export function queueScope(catalog: Row[], query: ScreenProps["query"]) {
     stage,
     defaultStage,
     hideFull,
+    savedOnly,
     sort,
     fallback,
     jobsOnly,
@@ -586,13 +588,14 @@ export function queueScope(catalog: Row[], query: ScreenProps["query"]) {
       include_closed: stage === "all",
       sort,
       hide_full: hideFull,
+      saved_only: savedOnly,
       limit: QUEUE_LIMIT,
     },
   };
 }
 export async function queue({ shell, query }: ScreenProps) {
   const catalogResult = await read(shell, "leads.ui.catalog");
-  const explicit = ["pipeline", "stage", "full", "sort"].some(
+  const explicit = ["pipeline", "stage", "full", "saved", "sort"].some(
     (name) => query[name] !== undefined,
   );
   // A bare URL opens the view saved last time, already on this render (#369);
@@ -697,13 +700,15 @@ export async function queue({ shell, query }: ScreenProps) {
           pipeline={scope.pipeline}
           stage={scope.stage}
           hideFull={scope.hideFull}
+          savedOnly={scope.savedOnly}
           sort={scope.sort}
           explicit={explicit}
           serverSaved={saved !== undefined}
           savePreference={shell.savePreference}
           filtered={
             scope.pipeline !== scope.fallback ||
-            scope.stage !== scope.defaultStage
+            scope.stage !== scope.defaultStage ||
+            scope.savedOnly
           }
           hiddenOnly={hiddenOnly}
           action={shell.href("queue")}

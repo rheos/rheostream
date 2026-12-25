@@ -42,6 +42,7 @@ function props(overrides: Partial<QueueProps> = {}): QueueProps {
     pipeline: "jobs",
     stage: "review",
     hideFull: true,
+    savedOnly: false,
     sort: "score",
     explicit: false,
     filtered: false,

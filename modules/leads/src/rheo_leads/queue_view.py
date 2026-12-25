@@ -80,9 +80,10 @@ class QueueInput(c.Strict):
     """Without ``ref``: open stages unless a stage or closed ones are asked for,
     by latest score, then fit, then newest (``sort="score"``) or newest only
     (newest by the posting date the card shows, else the arrival day),
-    optionally without postings above the proposal cap, or only the Job search jobs
-    the client filters hold (``held_only``, the review queue). With ``ref``: that
-    one opportunity, whatever its stage or count."""
+    optionally without postings above the proposal cap, only the jobs the owner
+    saved on the platform (``saved_only``), or only the Job search jobs the client
+    filters hold (``held_only``, the review queue). With ``ref``: that one
+    opportunity, whatever its stage or count."""
 
     ref: c.OpportunityRef | None = None
     pipeline_id: UUID | None = None
@@ -91,6 +92,7 @@ class QueueInput(c.Strict):
     include_closed: bool = False
     sort: Literal["score", "newest"] = "newest"
     hide_full: bool = False
+    saved_only: bool = False
     held_only: bool = False
     limit: int = Field(default=100, ge=1, le=200)
 
@@ -175,6 +177,8 @@ def queue(ctx: WorkspaceContext, uow: UnitOfWork, m: QueueInput) -> c.ItemsOutpu
             q = q.where(s.c.kind == "open")
         if m.hide_full:
             q = q.where(~_over_cap(o.c.id))
+        if m.saved_only:
+            q = q.where(_saved(o.c.id))
         if m.held_only:
             # Only open jobs are held: a closed one has nothing left to promote.
             q = q.where(
@@ -389,6 +393,17 @@ def _posted_on(opportunity_id: Any) -> Any:
             state.c.value_text.regexp_match("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"),
         )
         .scalar_subquery()
+    )
+
+
+def _saved(opportunity_id: Any) -> Any:
+    """The owner saved this job on the platform: its ``saved`` field reads true."""
+    state = p.opportunity_field_state
+    return exists().where(
+        state.c.opportunity_id == opportunity_id,
+        state.c.target == EXTENSION + "saved",
+        state.c.value_kind == "value",
+        state.c.value_text == "true",
     )
 
 

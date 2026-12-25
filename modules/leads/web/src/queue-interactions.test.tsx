@@ -92,6 +92,7 @@ function mount(submit: ReturnType<typeof vi.fn>, overrides: Partial<QueueProps> 
     pipeline: "jobs",
     stage: "review",
     hideFull: false,
+    savedOnly: false,
     sort: "score",
     explicit: true,
     filtered: false,

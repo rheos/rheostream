@@ -276,12 +276,15 @@ export interface Prefs {
    * else open stages), "open" open stages, "all" every stage, else a stage id. */
   stage: string;
   hideFull: boolean;
+  /** Only the jobs the owner saved on Upwork. */
+  savedOnly: boolean;
   sort: Sort;
 }
 export const DEFAULT_PREFS: Prefs = {
   pipeline: "",
   stage: "",
   hideFull: true,
+  savedOnly: false,
   sort: "score",
 };
 export const PREFS_KEY = "rheo.leads.queue.v1";
@@ -296,6 +299,7 @@ export function prefsQuery(prefs: Prefs): Record<string, string> {
     pipeline: prefs.pipeline,
     stage: prefs.stage,
     full: prefs.hideFull ? "hide" : "show",
+    saved: prefs.savedOnly ? "only" : "all",
     sort: prefs.sort,
   };
 }
@@ -328,6 +332,7 @@ export function parsePrefs(text: string | null | undefined): Prefs {
       typeof saved.hideFull === "boolean"
         ? saved.hideFull
         : DEFAULT_PREFS.hideFull,
+    savedOnly: saved.savedOnly === true,
     sort: saved.sort === "newest" ? "newest" : DEFAULT_PREFS.sort,
   };
 }

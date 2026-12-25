@@ -529,6 +529,8 @@ export interface QueueProps {
   pipeline: string;
   stage: string;
   hideFull: boolean;
+  /** Only the jobs saved on Upwork are shown. */
+  savedOnly: boolean;
   sort: Sort;
   /** Whether the URL named any control; if not, saved choices apply. */
   explicit: boolean;
@@ -599,7 +601,13 @@ export function savedView(
   last: Prefs,
   props: Pick<
     QueueProps,
-    "pipeline" | "stage" | "hideFull" | "sort" | "pipelines" | "stages"
+    | "pipeline"
+    | "stage"
+    | "hideFull"
+    | "savedOnly"
+    | "sort"
+    | "pipelines"
+    | "stages"
   >,
 ): Record<string, string> | null {
   const pipeline = props.pipelines.some((p) => p.value === last.pipeline)
@@ -616,6 +624,7 @@ export function savedView(
     pipeline === props.pipeline &&
     stage === props.stage &&
     last.hideFull === props.hideFull &&
+    last.savedOnly === props.savedOnly &&
     last.sort === props.sort
   )
     return null;
@@ -623,6 +632,7 @@ export function savedView(
     pipeline,
     stage,
     full: last.hideFull ? "hide" : "show",
+    saved: last.savedOnly ? "only" : "all",
     sort: last.sort,
   };
 }
@@ -641,10 +651,12 @@ export function JobQueue(props: QueueProps) {
   const undoing = useRef(new Set<string>());
   const form = useRef<HTMLFormElement>(null);
   const full = useRef<HTMLInputElement>(null);
+  const only = useRef<HTMLInputElement>(null);
   const current: Prefs = {
     pipeline: props.pipeline,
     stage: props.stage,
     hideFull: props.hideFull,
+    savedOnly: props.savedOnly,
     sort: props.sort,
   };
 
@@ -690,6 +702,8 @@ export function JobQueue(props: QueueProps) {
     const text = remember({ ...saved, ...current, ...changes });
     if (changes.hideFull !== undefined && full.current)
       full.current.value = changes.hideFull ? "hide" : "show";
+    if (changes.savedOnly !== undefined && only.current)
+      only.current.value = changes.savedOnly ? "only" : "all";
     const saving = props.savePreference?.(QUEUE_PREFERENCE, text);
     if (!saving || !form.current) {
       form.current?.requestSubmit();
@@ -892,6 +906,12 @@ export function JobQueue(props: QueueProps) {
           name="full"
           defaultValue={props.hideFull ? "hide" : "show"}
         />
+        <input
+          ref={only}
+          type="hidden"
+          name="saved"
+          defaultValue={props.savedOnly ? "only" : "all"}
+        />
         <div className={styles.controlGroup}>
           <label className={styles.select}>
             <span>Pipeline</span>
@@ -927,6 +947,15 @@ export function JobQueue(props: QueueProps) {
           </label>
         </div>
         <div className={`${styles.controlGroup} ${styles.controlRight}`}>
+          <button
+            type="button"
+            className={`${styles.chip}${props.savedOnly ? ` ${styles.chipOn}` : ""}`}
+            aria-pressed={props.savedOnly}
+            title="Only the jobs you saved on Upwork"
+            onClick={() => choose({ savedOnly: !props.savedOnly })}
+          >
+            Saved only
+          </button>
           <button
             type="button"
             className={`${styles.chip}${props.hideFull ? ` ${styles.chipOn}` : ""}`}
@@ -967,7 +996,23 @@ export function JobQueue(props: QueueProps) {
               </button>
             </p>
           ) : props.filtered ? (
-            <p>Nothing matches these filters. Try another pipeline or stage.</p>
+            <p>
+              Nothing matches these filters.{" "}
+              {props.savedOnly ? (
+                <>
+                  <button
+                    type="button"
+                    className={styles.linkButton}
+                    onClick={() => choose({ savedOnly: false })}
+                  >
+                    Show jobs that are not saved
+                  </button>
+                  , or try another pipeline or stage.
+                </>
+              ) : (
+                "Try another pipeline or stage."
+              )}
+            </p>
           ) : (
             props.nothingYet
           )}
