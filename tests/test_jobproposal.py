@@ -649,6 +649,8 @@ def test_every_task_that_wants_an_object_asks_for_bare_json() -> None:
     run(script)
     tasks = dict(script.calls)
     assert "Return ONLY valid JSON" in tasks["analysis"]
+    # The posting is the last thing the analysis reads, so the format follows it.
+    assert tasks["analysis"].endswith(prompts.ANALYSIS_CLOSING)
     assert "Return STRICT JSON only" in tasks["gate"]
     assert tasks["gate"].endswith(gate.EXTRACTOR_CLOSING)
     for role in ("draft", "repair"):

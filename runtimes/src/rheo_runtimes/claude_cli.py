@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -330,11 +331,39 @@ def _error_result(result: object, api_status: object = None) -> FailureEvent:
     )
 
 
+# A reply that is one Markdown code fence and nothing else: the opening line (with an
+# optional language word), a body, the closing line. Anchored at both ends, so a
+# fence with text before or after it never matches.
+_FENCED_REPLY_RE: Final = re.compile(
+    r"\A\s*```[A-Za-z0-9_+-]*[ \t]*\r?\n(?P<body>.*)\n[ \t]*```\s*\Z", re.DOTALL
+)
+
+
 def _parse_structured(result: object) -> JsonValue | None:
+    """The result as JSON, or ``None`` when it is not JSON.
+
+    A model told to answer with a bare object still sometimes wraps it in a code
+    fence. A reply that is exactly one fence around JSON is read as that JSON; the
+    caller checks it against the request schema like any other reply. Nothing else
+    is forgiven: prose around the fence, or a fence around text that is not JSON,
+    stays unparsed.
+    """
     if isinstance(result, str):
         try:
             return cast(JsonValue, json.loads(result))
         except json.JSONDecodeError:
+            pass
+        except (ValueError, RecursionError):
+            # Valid JSON the parser still cannot read (nested too deep, or an
+            # integer past the conversion limit): unparsed, never an exception
+            # out of poll().
+            return None
+        fenced = _FENCED_REPLY_RE.match(result)
+        if fenced is None:
+            return None
+        try:
+            return cast(JsonValue, json.loads(fenced.group("body")))
+        except (ValueError, RecursionError):
             return None
     if isinstance(result, dict | list | str | bool | int | float) or result is None:
         return cast(JsonValue, result)
