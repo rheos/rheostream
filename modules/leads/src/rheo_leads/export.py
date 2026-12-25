@@ -1,5 +1,9 @@
-"""Version-seventeen intake, pipeline, handoff, job feed, job scoring, review, proposal
+"""Version-eighteen intake, pipeline, handoff, job feed, job scoring, review, proposal
 and pricing snapshot; restore preserves identities.
+
+Format 18 carries the Job search preset's sixth version (0024, the Expired stage)
+and each job feed posting's state: when it was last checked open or closed, when it
+was seen closed, and its refusal count (#653).
 
 Format 17 carries the Job search preset's fifth version (0023, ``saved``) and the
 job mappings' fourth version; its tables are format 16's.
@@ -305,16 +309,17 @@ def import_records(
         intake_connection=1,
         connection_health=1,
         pipeline_preset=2,
-        # Job search has versions 1 to 5 (0018 added ``invited``, 0021 the stated
-        # price, 0022 the reopen moves, 0023 ``saved``); its stages, transitions,
-        # fields, rubric and template are seeded once per version.
-        preset_version=6,
-        preset_stage=44,
-        preset_transition=95,
+        # Job search has versions 1 to 6 (0018 added ``invited``, 0021 the stated
+        # price, 0022 the reopen moves, 0023 ``saved``, 0024 the Expired stage);
+        # its stages, transitions, fields, rubric and template are seeded once per
+        # version.
+        preset_version=7,
+        preset_stage=52,
+        preset_transition=117,
         preset_requirement=0,
-        preset_field=94,
-        preset_rubric=6,
-        preset_template=6,
+        preset_field=115,
+        preset_rubric=7,
+        preset_template=7,
     )
     if counts != expected:
         raise OperationRefused(

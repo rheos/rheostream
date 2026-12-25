@@ -783,6 +783,16 @@ RHEO__leads__jobfeed__list_tools=false
   waits inside that time before collecting), so against a slow provider the last
   detail reads of a full run can be cut for the deadline. Turn it on to see what a
   provider offers, or to match `tool_prefix` to its names, then turn it off.
+- `leads.jobfeed.daily_read_allowance` (default `360`, 0 to 10000) is how many detail
+  reads one account may spend per UTC day, kept below the provider's own limit (about
+  400) for headroom; each run spends what is left on checking whether open jobs are
+  still open. `0` turns the checks off.
+  `leads.jobfeed.reads_reserved_per_run` (default `25`) is kept back for each run still
+  to come before 00:00 UTC, so later runs keep reads for new postings.
+- `leads.jobfeed.expire_after_days` (workspace scope, default `5`, 0 to 365): a job
+  still in Review this many days after it was posted and after it arrived moves to
+  Expired. `0` turns the
+  age rule off; closed and refused jobs still expire.
 - `leads.jobfeed.presets` (workspace scope, default empty) is a JSON array of the
   searches a run issues, replacing the three defaults (one Best Matches page, five
   Most Recent pages, one over-cap refresh page) for that workspace. Each preset has a
@@ -1068,7 +1078,12 @@ turning on the wire trace below.
   whatever its proposal count. A failed invitations or saved-jobs listing never stops
   the run: it completes as `collection_partial` with the reason `invitations:<code>`
   or `saved:<code>` in its history (`saved:more` when more saved jobs wait than one
-  run reads).
+  run reads). After the discovery reads, the open-job checks spend what the day's read
+  allowance has left (`leads.jobfeed.daily_read_allowance`, less the reads every run
+  since 00:00 UTC recorded, less `leads.jobfeed.reads_reserved_per_run` for each run
+  still to come that day), stopping at the first failure with the reason
+  `check:<code>`; then, after the deliveries, up to 400 closed, refused or stale jobs
+  move to Expired (see the Leads README).
 - **Deadline and pacing.** A run has 420 seconds from its claim. Search and detail
   requests start at least 5.3 seconds apart, and none starts with too little of the
   deadline left; a cut run completes as `collection_partial`. Each MCP request has a

@@ -31,7 +31,7 @@ pytestmark = [
 ]
 REVISION = "0022_reopen_closed_jobs"
 # The package head the upgrade moves to; 0023 follows this file's revision.
-HEAD = "0023_saved_jobs"
+HEAD = "0024_expired_jobs"
 PREVIOUS = "0021_stated_price"
 PRESET = h.JOBSEARCH_PRESET_ID
 REOPEN = sorted(
@@ -70,7 +70,7 @@ def test_a_populated_0021_moves_to_preset_v4_with_the_reopen_moves(
     assert move(intake, cards(intake)["Passed posting"], "passed").ok
     with open_unit_of_work(intake.ctx) as uow:
         undone = rewind_leads(uow.connection, PREVIOUS)
-        assert undone == (HEAD, REVISION)
+        assert undone == (HEAD, "0023_saved_jobs", REVISION)
         uow.connection.execute(
             delete(module_schema_version).where(
                 module_schema_version.c.module_id == "leads",
@@ -96,10 +96,10 @@ def test_a_populated_0021_moves_to_preset_v4_with_the_reopen_moves(
         c = uow.connection
         (preset,) = rows(c, p.pipeline_preset, id=PRESET)
         # 0023 then adds version 5 the same way; version 4 is this file's.
-        assert preset["current_version"] == 5
+        assert preset["current_version"] == 6
         for title, before in jobs.items():
             (after,) = rows(c, p.opportunity, id=before["id"])
-            assert after["preset_version"] == 5, title
+            assert after["preset_version"] == 6, title
             # Stage, disposition and revision are kept: nothing an owner sees moves.
             assert {k: v for k, v in after.items() if k != "preset_version"} == {
                 k: v for k, v in before.items() if k != "preset_version"
