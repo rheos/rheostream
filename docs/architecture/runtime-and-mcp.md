@@ -62,7 +62,7 @@ The adapter yields `RuntimeEvent`s and ends with exactly one terminal event:
 | `tool_call` | `tool`, `arguments_digest` | Arguments are not stored in the runtime request record; the tool's own audit row carries the request digest. |
 | `tool_result` | `tool`, `outcome` | `ok`, `refused`, `approval_required(approval_id)`, `error`. |
 | `usage` | `input_tokens`, `output_tokens`, `cost`, `kind` | `kind` is `exact` or `estimate`, kept separate. |
-| `final_output` | `text` or `structured` | Structured output is validated client-side against the request's schema; a mismatch is `failure(output_invalid)`. |
+| `final_output` | `text` or `structured` | Structured output is validated client-side against the request's schema; a mismatch is `failure(output_invalid)`. The `claude_cli` adapter reads a reply that is exactly one Markdown code fence around JSON as that JSON before validating it; text around the fence is still `output_invalid`. |
 | `failure` | `kind`, `detail` | Terminal. |
 | `cancelled` | | Terminal. |
 | `approval_required` | `approval_id` | Terminal for this run: the run stops, the operation goes `approval_required`, and a later run resumes with `continuation` after approval. |

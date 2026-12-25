@@ -1139,6 +1139,78 @@ def test_structured_output_mismatch_is_output_invalid(
     assert event.kind.value == "output_invalid"
 
 
+_OK_SCHEMA = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}},
+    "required": ["ok"],
+}
+_FENCE = "`" * 3
+
+
+def _structured_event(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, result: str
+) -> object:
+    stub = _write_stub(tmp_path / "claude-stub", _CAPTURE_STUB)
+    seed = _fill_seed(tmp_path / "seed")
+    _configure(monkeypatch, tmp_path, executable=stub, seed=seed)
+    spawn = _spawn(tmp_path)
+    (Path(spawn.work_dir) / "result.json").write_text(
+        json.dumps({"type": "result", "session_id": "sess-fence", "result": result})
+        + "\n"
+    )
+    return drain_until_terminal(
+        ClaudeCliRuntime().start(
+            _request(output=StructuredOutput(json_schema=_OK_SCHEMA)),
+            spawn=spawn,
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        f'{_FENCE}json\n{{"ok": true}}\n{_FENCE}',
+        f'{_FENCE}\n{{"ok": true}}\n{_FENCE}',
+        f'\n{_FENCE}JSON \r\n{{\n  "ok": true\n}}\r\n{_FENCE}\n',
+    ],
+    ids=["json-fence", "bare-fence", "padded-crlf"],
+)
+def test_structured_output_in_one_code_fence_is_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, result: str
+) -> None:
+    """A model told to answer with a bare object still fences it now and then."""
+    event = _structured_event(monkeypatch, tmp_path, result)
+    assert event.type == "final_output"  # type: ignore[attr-defined]
+    assert event.structured == {"ok": True}  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        f'Here is the JSON:\n{_FENCE}json\n{{"ok": true}}\n{_FENCE}',
+        f'{_FENCE}json\n{{"ok": true}}\n{_FENCE}\nThat is my answer.',
+        f"{_FENCE}json\nnot json at all\n{_FENCE}",
+        f'{_FENCE}json\n{{"ok": "nope"}}\n{_FENCE}',
+        f'{_FENCE}json {{"ok": true}} {_FENCE}',
+        f'{_FENCE}json\n{{"ok": true}}',
+    ],
+    ids=[
+        "text-before",
+        "text-after",
+        "fenced-prose",
+        "fenced-schema-mismatch",
+        "one-line",
+        "unclosed",
+    ],
+)
+def test_structured_output_only_a_whole_fence_around_json_is_forgiven(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, result: str
+) -> None:
+    event = _structured_event(monkeypatch, tmp_path, result)
+    assert event.type == "failure"  # type: ignore[attr-defined]
+    assert event.kind.value == "output_invalid"  # type: ignore[attr-defined]
+
+
 def test_start_and_poll_do_not_raise_named_failures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
