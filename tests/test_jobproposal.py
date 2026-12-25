@@ -274,6 +274,14 @@ def test_the_lint_finds_a_label_in_front_of_a_sentence() -> None:
         "One request per second is the limit: the API throttles above that.",
         "First thing Monday I'd audit the schema: tables, indexes and policies.",
         "Heads up displays are part of the game UI.",
+        "A flag controls the rollout: on for staff, off for everyone else.",
+        "For the app you describe I'd plan three stages: discovery and build.",
+        "In terms of hours I can do 30 a week, more in January.",
+        "On Monday: kickoff call. On Tuesday: schema review.",
+        "On failure: the row is logged and skipped.",
+        "On payment, the order is marked paid and the webhook fires.",
+        "On deployment, the migrations run before the app starts.",
+        "Quick notes:\n- The tests are thin.\n- The docs are current.",
     ):
         assert _found(kept) == [], kept
     # A long label is quoted whole, colon included.
@@ -340,6 +348,8 @@ def test_the_lint_finds_announced_disclosures_sayings_and_stock_words() -> None:
         "That is the real test suite, not the mock one.",
         "Caching is what separates the read path from the write path in my design.",
         "The diff tool shows the difference between two versions.",
+        "It is the difference between gross and net revenue for the month.",
+        "The model must answer honestly, and the eval checks that it does.",
     ):
         assert _found(kept) == [], kept
 
@@ -361,12 +371,16 @@ def test_the_lint_finds_announced_disclosures_sayings_and_stock_words() -> None:
         "The app uses Realm for local storage.",
         "I use Mac Catalyst to ship the iPad app to desktop.",
         "The bot caps leverage at 3x.",
+        "You have more leverage the earlier you negotiate.",
         "In today's standup I can demo it.",
     ):
         assert _found(kept) == [], kept
+    assert _found("I leverage Postgres for the queue.") == [("banned_word", "leverage")]
 
 
 def test_the_lint_measures_sentences() -> None:
+    quoted = " ".join(["word"] * 24)
+    assert _found(f"He said “{quoted}.” Then {quoted} again.") == []
     at_limit = " ".join(["word"] * 45) + "."
     over = " ".join(["word"] * 46) + "."
     assert _found(at_limit) == []

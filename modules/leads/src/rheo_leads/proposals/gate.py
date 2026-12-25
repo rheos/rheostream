@@ -420,7 +420,7 @@ _CONTRAST_RES: Final = (
 )
 # A sentence start is the start of a line or the space after a terminator, with or
 # without a closing quote or bracket.
-_SENTENCE_START: Final = r"(?:^[ \t]*|(?<=[.!?]\s)|(?<=[.!?][\"')]\s))"
+_SENTENCE_START: Final = r"(?:^[ \t]*|(?<=[.!?]\s)|(?<=[.!?][\"')”’]\s))"
 # A phrase that announces a disclosure instead of making it. One pattern per family,
 # so "One honest thing to name:" fires as surely as "I'll be honest". Each is kept to
 # the announcing form: "to be transparent" only as an aside set off by punctuation,
@@ -442,7 +442,13 @@ _CANDOUR_RES: Final = (
         r"(?: with you)?(?=[,:])",
         re.IGNORECASE | re.MULTILINE,
     ),
-    re.compile(r"\b(?:honestly|frankly|candidly|truthfully)(?=[,:])", re.IGNORECASE),
+    # An aside, not an adverb: "Honestly, the tests are thin", never "the model must
+    # answer honestly, and the eval checks it".
+    re.compile(
+        r"(?:" + _SENTENCE_START + r"|(?<=,\s))"
+        r"(?:honestly|frankly|candidly|truthfully)(?=[,:])",
+        re.IGNORECASE | re.MULTILINE,
+    ),
     re.compile(r"\b(?:in all honesty|quite frankly)\b", re.IGNORECASE),
     re.compile(r"\bbeing (?:honest|frank|candid)(?=[,:])", re.IGNORECASE),
     re.compile(
@@ -519,14 +525,15 @@ _TIC_PHRASE_RES: Final = (
 _LABEL_COLON: Final = r":(?=[ \t]+\S)"
 _LABEL_FLAGS: Final = re.IGNORECASE | re.MULTILINE
 # What a memo opener in a proposal is about. "On data," is a label; "On failure," and
-# "On small screens," are a condition and a place.
+# "On small screens," are a condition and a place, and "On payment," or "On
+# deployment," is an event, so a noun that is also an event is left out.
 _MEMO_TOPICS: Final = (
     "overlap|availability|timing|timelines?|budget|pricing|price|rates?|hours|data"
-    "|scope|communication|testing|security|architecture|hosting|deployment|process"
-    "|experience|background|payments?|billing|ownership|handover|handoff|support"
+    "|scope|communication|testing|security|architecture|hosting|process"
+    "|experience|background|billing|ownership|support"
     "|maintenance|design|costs?|estimates|deadlines|time zones?|timezones?|tooling"
-    "|approach|compliance|privacy|access|licensing|documentation|reporting|meetings"
-    "|updates|logistics|fit|skills|qualifications|references|terms"
+    "|approach|compliance|privacy|licensing|documentation|reporting|meetings"
+    "|logistics|fit|skills|qualifications|references|terms"
 )
 _LABEL_OPENER_RES: Final = (
     # A counted label: "One question that sets the architecture early:", "One
@@ -535,10 +542,19 @@ _LABEL_OPENER_RES: Final = (
         _SENTENCE_START
         + r"(?:Just one|Only one|My one|One more|One last|One final|One|A single"
         + r"|Another|Quick|Small"
-        + r"|A quick|A small|A short|A last|A final|A side|A)"
+        + r"|A quick|A small|A short|A last|A final|A side)"
         + r"(?: (?:honest|quick|small|last|final|open|practical|real|key|big))?"
         + r" (?:question|thing|decision|choice|note|caveat|detail|flag)\b"
         + r"[^.!?:\n]{0,100}"
+        + _LABEL_COLON,
+        _LABEL_FLAGS,
+    ),
+    # A bare "A note on timing:". Without the preposition it is a sentence about a
+    # thing: "A flag controls the rollout: on for staff, off for everyone else."
+    re.compile(
+        _SENTENCE_START
+        + r"A (?:question|thing|decision|choice|note|caveat|detail|flag)"
+        + r" (?:on|about|for|before|first|up front)\b[^.!?:\n]{0,60}"
         + _LABEL_COLON,
         _LABEL_FLAGS,
     ),
@@ -552,7 +568,10 @@ _LABEL_OPENER_RES: Final = (
     ),
     re.compile(
         _SENTENCE_START
-        + r"(?:One|Quick|Small|A quick) (?:note|thing|caveat|point)s?\s*[,:](?=\s)",
+        + r"(?:One|Quick|Small|A quick) (?:note|thing|caveat|point)s?"
+        + r"(?:,(?=\s)|"
+        + _LABEL_COLON
+        + r")",
         _LABEL_FLAGS,
     ),
     re.compile(_SENTENCE_START + r"Heads[- ]up(?:[,:]| that\b)", _LABEL_FLAGS),
@@ -576,33 +595,40 @@ _LABEL_OPENER_RES: Final = (
     # A memo opener. These starters only ever announce a topic.
     re.compile(
         _SENTENCE_START
-        + r"(?:Regarding|As for|Concerning|With regards? to|In terms of"
-        + r"|When it comes to) [^.!?:,\n]{1,40}(?:,(?=\s)|"
+        + r"(?:Regarding|As for|With regards? to|In terms of|When it comes to) "
+        + r"(?![^:,\n]{0,40}\b(?:I|we|is|are|was|were)\b)"
+        + r"[^.!?:,\n]{1,40}(?:,(?=\s)|"
         + _LABEL_COLON
         + r")",
         _LABEL_FLAGS,
     ),
-    # "On the budget: your range works." A clause with its own subject or verb
-    # ("On Monday I ship the first build: ...") is a sentence.
+    # "On overlap, I'm in ...", "On the budget: your range works." Only a topic a
+    # proposal discusses, bare or behind "the" or "your": "On mobile,", "On Monday:
+    # kickoff call" and "On failure: the row is logged" are ordinary.
     re.compile(
         _SENTENCE_START
-        + r"(?:On|Re) "
-        + r"(?![^:\n]{0,40}\b(?:I|I['’]d|I['’]ll|I['’]m|we|is|are|was|were)\b)"
+        + r"On (?:(?:the|your) )?(?:"
+        + _MEMO_TOPICS
+        + r")(?:,(?=\s)|"
+        + _LABEL_COLON
+        + r")",
+        _LABEL_FLAGS,
+    ),
+    re.compile(
+        _SENTENCE_START
+        + r"Re "
+        + r"(?![^:\n]{0,40}\b(?:I|we|is|are|was|were)\b)"
         + r"[^.!?:,\n]{1,40}"
         + _LABEL_COLON,
         _LABEL_FLAGS,
     ),
-    # "On overlap, I'm in ..." Only a topic a proposal discusses, bare or behind
-    # "the" or "your": "On mobile," and "On previous projects," are ordinary.
-    re.compile(
-        _SENTENCE_START + r"On (?:(?:the|your) )?(?:" + _MEMO_TOPICS + r"),(?=\s)",
-        _LABEL_FLAGS,
-    ),
     # "For the agent that messages clients: ...", "For the dashboard you describe:
-    # ...". A plan line ("For the first milestone: a working import") stays.
+    # ...". A plan line ("For the first milestone: a working import") stays, and so
+    # does a clause with its own subject ("For the app you describe I'd plan ...:").
     re.compile(
         _SENTENCE_START
-        + r"For (?:the|your|that|this|an?) [^.!?:,\n]{0,40}?"
+        + r"For (?![^:\n]{0,100}\b(?:I|we)\b)"
+        + r"(?:the|your|that|this|an?) [^.!?:,\n]{0,40}?"
         + r"\b(?:that|which|you|your|you['’]re|you['’]ve)\b[^.!?:,\n]{0,60}"
         + _LABEL_COLON,
         _LABEL_FLAGS,
@@ -613,7 +639,7 @@ _LABEL_OPENER_RES: Final = (
 # gap is the difference between 40 ms and 400 ms" are facts.
 _APHORISM_RES: Final = (
     re.compile(
-        r"\b(?:that|this|which|it)(?:['’]s| is) the difference between\b",
+        r"\b(?:that|this|which|it)['’]s the difference between an? (?![^.!?\n]*\d)",
         re.IGNORECASE,
     ),
     re.compile(
@@ -635,12 +661,15 @@ _APHORISM_RES: Final = (
 _INTENSIFIER_RE: Final = re.compile(r"\b(?:actually|genuinely|truly)\b", re.IGNORECASE)
 # The drafting rules' own banned list, so the lint enforces what the prompt asks.
 # Lower case only: "Realm", "Catalyst" and "Tapestry" are products. "leverage" is
-# flagged as a verb, since the noun is a term of trade in finance.
+# flagged as a verb ("I leverage", "to leverage", "leverages"), since the noun is a
+# term of trade in finance and in negotiation.
 _BANNED_WORD_RE: Final = re.compile(
     r"\b(?:delv(?:e|es|ed|ing)|tapestry|vibrant|crucial|comprehensive"
     r"|meticulous(?:ly)?"
     r"|embark(?:s|ed|ing)?|robust|seamless(?:ly)?|groundbreaking"
-    r"|leverag(?:es|ing)|leverage (?:the|my|your|our|an?|its|their|this|that|existing)"
+    r"|leverag(?:es|ing)"
+    r"|(?:(?<=\bI )|(?<=\b[Ww]e )|(?<=\bto )|(?<=\bcan )|(?<=\bwill )|(?<=\bhave )"
+    r"|(?<=\bhas ))leveraged?"
     r"|synerg(?:y|ies)|transformative|paramount|multifaceted"
     r"|myriad|cornerstone|reimagin(?:e|es|ed|ing)|empower(?:s|ed|ing)?|catalyst"
     r"|invaluable|bustling|nestled|realm)\b"
@@ -659,7 +688,7 @@ _LONG_SENTENCE_WORDS: Final = 45
 _LONG_SENTENCE_EXCERPT_LEN: Final = 1000
 # Where a sentence ends: a terminator, with any closing quote or bracket, before
 # whitespace or the end. A dot inside a word (Node.js, example.com) is not one.
-_SENTENCE_BREAK_RE: Final = re.compile(r"[.!?]+[\"')\]]*(?=\s|$)")
+_SENTENCE_BREAK_RE: Final = re.compile(r"[.!?]+[\"')\]”’]*(?=\s|$)")
 # Abbreviations that often end a sentence: before a capital they are a boundary.
 _FINAL_ABBREVIATIONS: Final = frozenset({"etc", "inc", "ltd", "jr", "sr"})
 # The owner's apply-form bookkeeping: an hourly figure squared with the fixed total,
@@ -932,7 +961,10 @@ def lint_text(text: str) -> list[dict[str, str]]:
 # A rule absent here is reported but never repaired, so the repair pass is only
 # asked for fixes with a known, surgical remedy.
 _REPAIR_INSTRUCTIONS: Final[Mapping[str, str]] = {
-    "em_dash": "Replace every em dash with a comma, colon, or period.",
+    "em_dash": (
+        "Replace every em dash with a comma, colon, or period. Do not leave a label "
+        "and a colon in its place."
+    ),
     "markdown_link": (
         "Replace markdown link syntax with the plain domain (application forms render "
         "plain text)."
