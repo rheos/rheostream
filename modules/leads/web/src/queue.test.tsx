@@ -556,7 +556,7 @@ describe("queue rendering", () => {
     expect(savedOnly).toContain('name="saved" value="only"');
     expect(savedOnly).toMatch(/aria-pressed="true"[^>]*>Saved only<\/button>/);
     expect(render({ items: [], filtered: true, savedOnly: true })).toContain(
-      "Show jobs that are not saved",
+      "Show all jobs",
     );
     // Read-only hosts get neither the stage select nor dismiss.
     const quiet = render();
@@ -742,7 +742,6 @@ describe("queue screen", () => {
           include_closed: false,
           sort: "score",
           hide_full: true,
-          saved_only: false,
           limit: 100,
         },
       ],
@@ -785,6 +784,21 @@ describe("queue screen", () => {
       4,
       "leads.ui.queue",
       expect.objectContaining({ sort: "score", stage_id: "review" }),
+    );
+  });
+  it("asks for saved jobs only when the saved view says so", async () => {
+    const api = {
+      ...shell({
+        "leads.ui.catalog": ok({ items: catalog }),
+        "leads.ui.queue": ok({ items: [] }),
+      }),
+      preference: () => '{"savedOnly":true}',
+    };
+    await screens.queue({ shell: api, query: {} });
+    expect(api.call).toHaveBeenNthCalledWith(
+      2,
+      "leads.ui.queue",
+      expect.objectContaining({ saved_only: true }),
     );
   });
   it("checks a saved view against the catalog like a URL's", async () => {
@@ -845,7 +859,7 @@ describe("queue screen", () => {
     expect(
       queueScope(catalog, { stage: "open", full: "show", sort: "newest" }).input,
     ).toMatchObject({ stage_id: null, hide_full: false, sort: "newest" });
-    expect(queueScope(catalog, {}).input).toMatchObject({ saved_only: false });
+    expect(queueScope(catalog, {}).input).not.toHaveProperty("saved_only");
     const saved = queueScope(catalog, { saved: "only" });
     expect(saved.savedOnly).toBe(true);
     expect(saved.input).toMatchObject({ saved_only: true });

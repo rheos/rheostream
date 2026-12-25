@@ -1005,7 +1005,7 @@ export function JobQueue(props: QueueProps) {
                     className={styles.linkButton}
                     onClick={() => choose({ savedOnly: false })}
                   >
-                    Show jobs that are not saved
+                    Show all jobs
                   </button>
                   , or try another pipeline or stage.
                 </>

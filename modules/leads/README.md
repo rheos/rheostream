@@ -557,8 +557,9 @@ and processing receipts. The main navigation has one entry per module; list, pip
 capture and connection controls stay inside Leads. Board counts describe the current page,
 not the entire pipeline. Drafts never send a message.
 
-The Leads home (`/`) is the job queue: pipeline, stage and sort choices (Score or Newest),
-then one card per opportunity with its badges (Invited, New client, Draft, Notes), score,
+The Leads home (`/`) is the job queue: pipeline, stage and sort choices (Score or Newest)
+and two chips (Saved only, Hide 50+ proposals),
+then one card per opportunity with its badges (Invited, Saved, New client, Draft, Notes), score,
 stage select, open-posting link, Copy job ID and Dismiss. With a Job search pipeline it
 opens on that pipeline's first open stage; otherwise on open stages of all pipelines. The
 other routes are `/review` (the review queue), `/scoring` (the Scoring view),

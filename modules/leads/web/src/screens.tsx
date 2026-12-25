@@ -588,7 +588,8 @@ export function queueScope(catalog: Row[], query: ScreenProps["query"]) {
       include_closed: stage === "all",
       sort,
       hide_full: hideFull,
-      saved_only: savedOnly,
+      // Sent only when on, so a shell newer than the server still loads the queue.
+      ...(savedOnly ? { saved_only: true } : {}),
       limit: QUEUE_LIMIT,
     },
   };
