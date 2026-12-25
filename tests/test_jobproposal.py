@@ -200,13 +200,11 @@ def test_the_lint_finds_tells_per_section_and_across_the_draft() -> None:
     )
 
 
-def test_the_lint_finds_labels_announcements_sayings_and_long_sentences() -> None:
-    def found(letter: str) -> list[tuple[str, str]]:
-        return [
-            (f["rule"], f["excerpt"]) for f in gate.style_lint(Draft(letter=letter))
-        ]
+def _found(letter: str) -> list[tuple[str, str]]:
+    return [(f["rule"], f["excerpt"]) for f in gate.style_lint(Draft(letter=letter))]
 
-    # A label in front of the sentence it announces, in each of its forms.
+
+def test_the_lint_finds_a_label_in_front_of_a_sentence() -> None:
     for letter, label in (
         (
             "One question on the storage side: do you keep the raw files?",
@@ -216,38 +214,85 @@ def test_the_lint_finds_labels_announcements_sayings_and_long_sentences() -> Non
             "One decision drives the whole build: who owns the schema?",
             "One decision drives the whole build:",
         ),
+        ("Only one question: who owns the schema?", "Only one question:"),
+        (
+            "Two questions before I quote: how many, and when?",
+            "Two questions before I quote:",
+        ),
         ("A quick note: the tests are thin.", "A quick note:"),
         ("Quick note, the tests are thin.", "Quick note,"),
         ("The problem: orders arrive twice.", "The problem:"),
+        ("The honest version: I have not built this.", "The honest version:"),
+        ("Here's the thing: the tests are thin.", "Here's the thing:"),
+        ("Here’s the thing: the tests are thin.", "Here’s the thing:"),
         ("On overlap, I work Pacific mornings.", "On overlap,"),
+        ("On the budget: your range works.", "On the budget:"),
         ("Regarding hours: I work mornings.", "Regarding hours:"),
+        (
+            "When it comes to pricing, I charge a fixed fee.",
+            "When it comes to pricing,",
+        ),
         (
             "For the agent that messages clients: Example Shop waits for approval.",
             "For the agent that messages clients:",
         ),
-        ("The storefront is live. Heads up that the API is rate limited.", "Heads up"),
+        (
+            "For the dashboard you describe: Example Shop has one.",
+            "For the dashboard you describe:",
+        ),
+        (
+            "The storefront is live today. Heads up that the API is rate limited.",
+            "Heads up that",
+        ),
+        ('He said "ship it." One note: the tests are thin.', "One note:"),
     ):
-        assert found(letter) == [("label_opener", label)], letter
-    # An ordinary phrase, a heading over a list and a sentence with a colon stay.
+        assert _found(letter) == [("label_opener", label)], letter
+    # An ordinary opening phrase, a plan line, a data line, a heading over a list and
+    # a sentence with a colon stay: deleting any of them would change what is said.
     for kept in (
         "On mobile, the layout collapses to one column.",
         "On Monday, I can start the audit.",
         "On Example Cloud, I have shipped row-level security.",
         "On a smaller scale, Example Shop parses a recipe into ingredients.",
+        "On failure, the importer logs the row and moves on.",
+        "On small screens, the grid collapses.",
+        "On previous projects, I have used Terraform.",
+        "On production data, the query takes three seconds.",
+        "On Monday I ship the first build: a working import.",
         "For example: the importer retries three times.",
         "For this build I'd plan three stages: discovery, build and handover.",
+        "For the first milestone: a working import and a test suite.",
+        "For $500: the audit and a written report.",
         "The stages:\n- Discovery\n- Build",
+        "The stack: Next.js, FastAPI and Postgres.",
+        "The repo: example.com/repo",
         "The full video is here: example.com/video",
         "About 40 hours, give or take.",
         "A request that fails is retried: three attempts, then a dead letter.",
         "The client asked one question: could it run offline?",
+        "Two points of failure exist in the current setup: the cron and the queue.",
+        "One request per second is the limit: the API throttles above that.",
+        "First thing Monday I'd audit the schema: tables, indexes and policies.",
+        "Heads up displays are part of the game UI.",
     ):
-        assert found(kept) == [], kept
+        assert _found(kept) == [], kept
+    # A long label is quoted whole, colon included.
+    long_label = (
+        "One question decides how much of the existing importer and its test "
+        "suite I can reuse on day one:"
+    )
+    assert _found(f"{long_label} is it covered by tests?") == [
+        ("label_opener", long_label)
+    ]
 
+
+def test_the_lint_finds_announced_disclosures_sayings_and_stock_words() -> None:
     # A disclosure that is announced. Inside a label it is the label's one finding.
     for letter, phrase in (
         ("To be fully transparent, I have not used Rust.", "To be fully transparent"),
+        ("I have not used Rust, to be honest, but I learn fast.", "to be honest"),
         ("Honestly, the tests are thin.", "Honestly"),
+        ("I’ll be honest about the tests.", "I’ll be honest"),
         (
             "It is worth stating up front that I work mornings.",
             "worth stating up front",
@@ -257,50 +302,132 @@ def test_the_lint_finds_labels_announcements_sayings_and_long_sentences() -> Non
             "so there are no surprises",
         ),
     ):
-        assert found(letter) == [("candour_announcement", phrase)], letter
-    assert found("One honest thing to name: I bill against what ships.") == [
+        assert _found(letter) == [("candour_announcement", phrase)], letter
+    assert _found("One honest thing to name: I bill against what ships.") == [
         ("label_opener", "One honest thing to name:")
     ]
+    for kept in (
+        "The dashboard needs to be transparent to the auditors.",
+        "You asked whether payment has to be up front; it does not.",
+        "The logs need to be straight JSON.",
+        "Frankly Analytics is the vendor you named, and I have used its API.",
+        "The audit found two gaps in the test coverage.",
+        "Requests go straight on the queue.",
+        "Full disclosure of the fee schedule is required by the regulator.",
+        "I offer transparent pricing with a fixed quote per milestone.",
+    ):
+        assert _found(kept) == [], kept
 
     # A closing saying is quoted whole, so the repair can cut all of it.
     saying = (
         "State that survives a restart is the difference between a demo and a tool."
     )
-    assert found(f"Example Shop keeps its state in Postgres. {saying}") == [
+    assert _found(f"Example Shop keeps its state in Postgres. {saying}") == [
         ("aphorism", saying)
     ]
-    assert found("I read what the client actually wrote.") == [
+    for letter in (
+        "That is the difference between a demo and a product.",
+        "The retries are idempotent. That's the whole point.",
+        "That’s what separates a demo from a product.",
+    ):
+        assert [rule for rule, _ in _found(letter)] == ["aphorism"], letter
+    # A fact that uses the same words stays.
+    for kept in (
+        "That is the job I did for Example Shop for two years.",
+        "The latency gap is the difference between 40 ms and 400 ms.",
+        "The headline number is the difference between what was paid and shipped.",
+        "That's the point where the importer fails.",
+        "That is the real test suite, not the mock one.",
+        "Caching is what separates the read path from the write path in my design.",
+        "The diff tool shows the difference between two versions.",
+    ):
+        assert _found(kept) == [], kept
+
+    assert _found("I read what the client actually wrote.") == [
         ("intensifier", "actually")
     ]
-    # "exactly" carries meaning often enough to stay.
-    assert found("Each winning bid settles exactly once.") == []
-    assert found("This is a robust pipeline that leverages Postgres.") == [
+    # "exactly" and "literally" carry meaning often enough to stay.
+    assert _found("Each winning bid settles exactly once.") == []
+    assert _found("The importer literally copies the bytes.") == []
+    assert _found("This is a robust pipeline that leverages Postgres.") == [
         ("banned_word", "robust"),
         ("banned_word", "leverages"),
     ]
+    assert _found("In today's fast-moving market, speed matters.") == [
+        ("banned_word", "In today's fast-moving market")
+    ]
+    # A product's name, a term of trade and an ordinary "today's" stay.
+    for kept in (
+        "The app uses Realm for local storage.",
+        "I use Mac Catalyst to ship the iPad app to desktop.",
+        "The bot caps leverage at 3x.",
+        "In today's standup I can demo it.",
+    ):
+        assert _found(kept) == [], kept
 
-    # A sentence past 45 words is quoted whole; one at the limit passes.
+
+def test_the_lint_measures_sentences() -> None:
     at_limit = " ".join(["word"] * 45) + "."
     over = " ".join(["word"] * 46) + "."
-    assert found(at_limit) == []
-    assert found(f"The short sentence comes first. {over}") == [("long_sentence", over)]
+    assert _found(at_limit) == []
+    # A sentence past 45 words is quoted whole, however long it is.
+    assert _found(f"The short sentence comes first. {over}") == [
+        ("long_sentence", over)
+    ]
+    huge = " ".join(["wordlike"] * 100) + "."
+    assert _found(huge)[-1] == ("long_sentence", huge)
+    # Two sentences are never read as one: an abbreviation that ends a sentence, a
+    # closing quote and a closing bracket are each a boundary.
+    half = " ".join(["word"] * 24)
+    short = " ".join(["word"] * 20)
+    for joined in (
+        f"{half} etc. The {half}.",
+        f"{half} for Example Inc. The {half}.",
+        f'{short} "{short}." The {half}.',
+        f"{short} ({short}.) The {half}.",
+    ):
+        assert not [r for r, _ in _found(joined) if r == "long_sentence"], joined
+    # An abbreviation inside a sentence does not split it.
+    assert gate._sentences("I worked with Dr. Example on it. It shipped.") == [
+        "I worked with Dr. Example on it.",
+        "It shipped.",
+    ]
+    # A rule fires inside an answer too, and is located there.
+    findings = gate.style_lint(
+        Draft(
+            letter="The storefront takes payments.",
+            answers=(Answer("Hours?", "On overlap, I work Pacific mornings."),),
+        )
+    )
+    assert [(f["rule"], f["location"]) for f in findings] == [
+        ("label_opener", "answer:1")
+    ]
 
-    # Every new rule reaches the repair with its instruction and its excerpt.
+
+def test_every_new_rule_reaches_the_repair_with_its_excerpt() -> None:
+    saying = (
+        "State that survives a restart is the difference between a demo and a tool."
+    )
+    over = " ".join(["word"] * 46) + "."
     block = gate.repair_block(
         gate.style_lint(
             Draft(
                 letter=(
                     "One question on the storage side: do you actually keep the raw "
-                    f"files? {saying} This is a robust pipeline. {over}"
+                    f"files? {saying} This is a robust pipeline. Honestly, it is. "
+                    f"{over}"
                 )
             )
         )
     )
     assert "label standing in front of the sentence" in block
     assert '"One question on the storage side:"' in block
-    assert "lands on a general saying" in block and f'"{saying}"' in block
+    assert "which item of a plan the line is about" in block
+    assert "general saying" in block and f'"{saying}"' in block
+    assert "states a fact about the work" in block
     assert "Delete each flagged emphasis word" in block and '"actually"' in block
     assert "with a plain one" in block and '"robust"' in block
+    assert "ANNOUNCES a disclosure" in block and '"Honestly"' in block
     assert "runs over 45 words" in block and f'"{over}"' in block
     assert set(gate._REPAIR_INSTRUCTIONS) >= {
         "label_opener",
@@ -707,6 +834,25 @@ def test_a_repair_is_kept_only_when_it_leaves_fewer_findings() -> None:
     )
     kept, _ = run(worse, JobInput(title=JOB.title, description="Fix our checkout."))
     assert kept.findings["style_repaired"] is False and kept.draft.letter == tell
+
+
+def test_a_repair_that_removes_a_label_is_kept() -> None:
+    labelled = (
+        "Checkout is where carts are lost, and I have rebuilt three of them. "
+        "One question on that: which processor do you use?"
+    )
+    script = Script(
+        analysis=[ANALYSIS],
+        draft=[{"text": labelled}],
+        gate=[CLAIMS_OK],
+        repair=[{"text": LETTER}],
+    )
+    result, _ = run(
+        script, JobInput(title=JOB.title, description="Fix our checkout.", questions="")
+    )
+    assert [f["rule"] for f in result.findings["style_pre_repair"]] == ["label_opener"]
+    assert result.findings["style_repaired"] is True and result.findings["style"] == []
+    assert result.draft.letter == LETTER
 
 
 def test_unusable_side_answers_are_absorbed_but_an_unusable_draft_is_not() -> None:

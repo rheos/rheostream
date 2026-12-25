@@ -21,8 +21,8 @@ from typing import Any, Final
 from rheo_leads.proposals.profile import Anecdote, ProposalPolicy
 
 PROMPT_VERSION: Final = "jobproposal.5"
-# Bump when the analysis contract or the stage list changes; kept on the findings so
-# a weak letter can be traced to the pipeline that wrote it.
+# Bump when the analysis contract, the stage list or the lint's rules change; kept on
+# the findings so a weak letter can be traced to the pipeline that wrote it.
 GATE_VERSION: Final = 8
 
 ANALYSIS_KEYS: Final = (
@@ -321,7 +321,7 @@ ask the closing question directly.
 sheet in one breath: say the one part this client cares about, or split it.
 - Never land a paragraph on a general saying ("that is the difference between a demo and a \
 product", "that's the whole point"). End on the fact.
-- Cut emphasis words that claim a contrast nobody raised: actually, genuinely, truly, literally.
+- Cut emphasis words that claim a contrast nobody raised: actually, genuinely, truly.
 - Never use these AI-tell words: delve, tapestry, vibrant, crucial, comprehensive, meticulous, \
 embark, robust, seamless, groundbreaking, leverage, synergy, transformative, paramount, \
 multifaceted, myriad, cornerstone, reimagine, empower, catalyst, invaluable, bustling, nestled, \
@@ -474,9 +474,11 @@ You ARE licensed to make these structural edits, but ONLY where a finding asks f
 - Delete a phrase that announces a disclosure, keeping the content after it.
 - Delete a label standing in front of a sentence and start with the sentence itself. A closing
   question stays, asked directly.
-- Split a sentence that runs long into two sentences, or cut a clause from it.
+- Split a sentence that runs long into shorter sentences, or cut a clause from it.
 - Delete a sentence that lands on a general saying, or cut it back to the fact in it.
 - Delete a flagged emphasis word, and replace a flagged banned word with a plain one.
+- A finding that says to keep or leave some flagged text means exactly that: where the
+  flagged text is an ordinary part of its sentence, change nothing.
 - Turn a chopped two-beat motto into a full sentence.
 - Replace an em dash with a comma, colon, or period.
 - Replace markdown link syntax with the plain domain.
@@ -766,11 +768,10 @@ def format_analysis(analysis: Mapping[str, Any]) -> str:
     if shape in OPENING_SHAPES:
         parts.append("\nOPENING: " + OPENING_SHAPES[shape])
     parts.append(
-        "\nCLOSING: End with one sharp, specific question that shows you actually "
-        "read the brief — not 'let me know if you have questions', but something that "
-        "reframes what the real test is or surfaces the key decision the client needs "
-        "to make. Ask it directly: no label in front of it ('One question:', 'One "
-        "decision drives the build:')."
+        "\nCLOSING: End with one sharp, specific question that shows you read the "
+        "brief: not 'let me know if you have questions', but one that surfaces the "
+        "key decision the client needs to make. Ask it directly, with no label in "
+        "front of it ('One question:', 'One decision drives the build:')."
     )
     return "\n".join(parts)
 

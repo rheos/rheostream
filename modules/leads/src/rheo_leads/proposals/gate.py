@@ -418,36 +418,51 @@ _CONTRAST_RES: Final = (
     re.compile(r"\brather than\b", re.IGNORECASE),
     re.compile(r"\binstead of\b", re.IGNORECASE),
 )
+# A sentence start is the start of a line or the space after a terminator, with or
+# without a closing quote or bracket.
+_SENTENCE_START: Final = r"(?:^[ \t]*|(?<=[.!?]\s)|(?<=[.!?][\"')]\s))"
 # A phrase that announces a disclosure instead of making it. One pattern per family,
-# so "One honest thing to name:" fires as surely as "I'll be honest".
+# so "One honest thing to name:" fires as surely as "I'll be honest". Each is kept to
+# the announcing form: "to be transparent" only as an aside set off by punctuation,
+# never "the dashboard needs to be transparent to the auditors".
 _CANDOUR_RES: Final = (
     re.compile(r"\bnamed straight\b", re.IGNORECASE),
-    re.compile(r"\blet me be (?:direct|honest|candid|frank|clear)\b", re.IGNORECASE),
     re.compile(
-        r"\bI(?:'ll| will| need to| have to| want to) be honest\b", re.IGNORECASE
+        r"\blet me be (?:direct|honest|candid|frank|clear|straight)\b", re.IGNORECASE
     ),
     re.compile(
-        r"\bto be (?:fully |completely |totally |perfectly )?"
-        r"(?:honest|candid|frank|transparent|upfront|up front|straight)\b",
+        r"\bI(?:['’]ll| will| need to| have to| want to| should| must) be "
+        r"(?:honest|frank|candid|straight|upfront|up front)\b",
         re.IGNORECASE,
     ),
-    re.compile(r"\b(?:honestly|frankly|candidly)\b", re.IGNORECASE),
+    re.compile(
+        r"(?:" + _SENTENCE_START + r"|(?<=,\s))"
+        r"to be (?:fully |completely |totally |perfectly |quite |brutally )?"
+        r"(?:honest|candid|frank|transparent|upfront|up front|straight|clear|fair)"
+        r"(?: with you)?(?=[,:])",
+        re.IGNORECASE | re.MULTILINE,
+    ),
+    re.compile(r"\b(?:honestly|frankly|candidly|truthfully)(?=[,:])", re.IGNORECASE),
+    re.compile(r"\b(?:in all honesty|quite frankly)\b", re.IGNORECASE),
+    re.compile(r"\bbeing (?:honest|frank|candid)(?=[,:])", re.IGNORECASE),
     re.compile(
         r"\b(?:one |an? |the |my )?honest "
         r"(?:thing|note|answer|version|caveat|truth|take)\b",
         re.IGNORECASE,
     ),
-    re.compile(r"\b(?:thing|point|caveat|gap)s? to name\b", re.IGNORECASE),
-    re.compile(r"\btwo gaps\b", re.IGNORECASE),
-    re.compile(r"\bstraight on the\b", re.IGNORECASE),
-    re.compile(r"\bfull disclosure\b", re.IGNORECASE),
+    re.compile(r"\b(?:thing|point|caveat|gap)s? to name(?=[,:])", re.IGNORECASE),
+    re.compile(r"\btwo gaps(?=[,:])", re.IGNORECASE),
+    re.compile(_SENTENCE_START + r"straight on the\b", re.IGNORECASE | re.MULTILINE),
+    re.compile(r"\bfull disclosure(?=[,:])", re.IGNORECASE),
     re.compile(
-        r"\bworth (?:naming|stating|flagging|settling|saying) up ?front\b",
+        r"\bworth (?:naming|stating|flagging|settling|saying|mentioning|noting"
+        r"|raising) up ?front\b",
         re.IGNORECASE,
     ),
     re.compile(r"\bso there are no surprises\b", re.IGNORECASE),
     re.compile(
-        r"\bin the interest of (?:transparency|honesty|candou?r)\b", re.IGNORECASE
+        r"\bin the interest of (?:full )?(?:transparency|honesty|candou?r)\b",
+        re.IGNORECASE,
     ),
 )
 # A terminator only ends a sentence before whitespace or the end, so a dot inside a
@@ -496,100 +511,157 @@ _TIC_PHRASE_RES: Final = (
     ),
     re.compile(r"\bexactly the (?:layer|space|problem|work) I\b", re.IGNORECASE),
 )
-# A label standing in front of the sentence it announces. A sentence start is the
-# start of a line or the space after a terminator, and the label's colon is followed
-# by text on the same line, so a heading line over a list is left alone.
-_SENTENCE_START: Final = r"(?:^|(?<=[.!?]\s))"
+# A label standing in front of the sentence it announces. Its colon is followed by
+# text on the same line, so a heading line over a list is left alone. Every pattern
+# is a closed family: an ordinary opening phrase ("On failure, the importer logs the
+# row", "For the first milestone: a working import", "The stack: ...") costs a real
+# sentence its meaning when the repair deletes it, so a doubtful form is not flagged.
 _LABEL_COLON: Final = r":(?=[ \t]+\S)"
+_LABEL_FLAGS: Final = re.IGNORECASE | re.MULTILINE
+# What a memo opener in a proposal is about. "On data," is a label; "On failure," and
+# "On small screens," are a condition and a place.
+_MEMO_TOPICS: Final = (
+    "overlap|availability|timing|timelines?|budget|pricing|price|rates?|hours|data"
+    "|scope|communication|testing|security|architecture|hosting|deployment|process"
+    "|experience|background|payments?|billing|ownership|handover|handoff|support"
+    "|maintenance|design|costs?|estimates|deadlines|time zones?|timezones?|tooling"
+    "|approach|compliance|privacy|access|licensing|documentation|reporting|meetings"
+    "|updates|logistics|fit|skills|qualifications|references|terms"
+)
 _LABEL_OPENER_RES: Final = (
     # A counted label: "One question that sets the architecture early:", "One
-    # decision drives the whole look:".
+    # decision drives the whole look:", "A quick note on timing:".
     re.compile(
         _SENTENCE_START
-        + r"(?:One|Two|Quick|Small|First|Last|Final|Just one)(?: [\w'-]+){0,2}? "
-        + r"(?:question|thing|decision|choice|note|caveat|point|detail|ask|flag|gap"
-        + r"|risk|request|concern)s?\b[^.!?:\n]{0,80}"
+        + r"(?:Just one|Only one|My one|One more|One last|One final|One|A single"
+        + r"|Another|Quick|Small"
+        + r"|A quick|A small|A short|A last|A final|A side|A)"
+        + r"(?: (?:honest|quick|small|last|final|open|practical|real|key|big))?"
+        + r" (?:question|thing|decision|choice|note|caveat|detail|flag)\b"
+        + r"[^.!?:\n]{0,100}"
         + _LABEL_COLON,
-        re.MULTILINE,
+        _LABEL_FLAGS,
     ),
-    # The same label behind an article, kept to the nouns that only ever announce.
     re.compile(
         _SENTENCE_START
-        + r"(?:A|Another|Just a)(?: (?:quick|small|short|last|final|side))? "
-        + r"(?:question|thing|note|caveat|point|detail|flag)s?\b[^.!?:\n]{0,80}"
+        + r"(?:Two|Three|A few|A couple of|Some) (?:quick |small |last )?"
+        + r"(?:questions|things|notes|caveats)"
+        + r"(?: (?:on|about|for|before|first|up front)\b[^.!?:\n]{0,40})?"
         + _LABEL_COLON,
-        re.MULTILINE,
+        _LABEL_FLAGS,
     ),
     re.compile(
         _SENTENCE_START
-        + r"(?:One|Quick|Small|A quick) (?:note|thing|caveat|point)s?\s*,",
-        re.MULTILINE,
+        + r"(?:One|Quick|Small|A quick) (?:note|thing|caveat|point)s?\s*[,:](?=\s)",
+        _LABEL_FLAGS,
     ),
-    re.compile(_SENTENCE_START + r"Heads up\b", re.MULTILINE),
-    # A short verbless label: "The problem:", "The honest version:", "Bottom line:".
+    re.compile(_SENTENCE_START + r"Heads[- ]up(?:[,:]| that\b)", _LABEL_FLAGS),
+    # A verbless label: "The problem:", "The honest version:", "Bottom line:". A
+    # plain data line ("The repo: example.com/repo", "The stack: ...") is not one.
     re.compile(
         _SENTENCE_START
-        + r"(?:The|Short|Bottom|Quick|Honest|Real|Net)(?: [\w'-]+){0,2}"
+        + r"(?:The (?:(?:real|main|core|short|honest|hard|simple|key|big|only|one) )?"
+        + r"(?:problem|catch|truth|reality|upshot|takeaway|answer|question|issue"
+        + r"|caveat|version|bottom line|lesson|thing|deal|trick|point|twist|kicker"
+        + r"|gist)"
+        + r"|Bottom line|Long story short|Honest answer|Real talk|In short"
+        + r"|Here(?:['’]s| is) (?:the|my) (?:thing|deal|catch|question)|Note"
+        + r"|Caveat|Important|Disclaimer|Side note|TL;DR"
+        + r"|Worth (?:noting|flagging|mentioning|saying)"
+        + r"|My (?:question|ask|take|caveat))"
+        + r"(?: (?:for|on|about|here|I['’]d ask)\b[^.!?:\n]{0,30})?"
         + _LABEL_COLON,
-        re.MULTILINE,
+        _LABEL_FLAGS,
     ),
-    # A memo opener: "On overlap, ...", "Regarding hours: ...". An ordinary phrase is
-    # left: one that opens with a determiner ("On a smaller scale,", "On my side,"),
-    # a name ("On Monday,", "On Supabase,"), or a common place or time ("On mobile,").
+    # A memo opener. These starters only ever announce a topic.
     re.compile(
         _SENTENCE_START
-        + r"(?:On|Regarding|As for|As to|Concerning|With regard to) "
-        + r"(?!(?:a|an|the|my|our|your|their|its|this|that|these|those|top|average"
-        + r"|balance|paper|time|occasion|reflection|second|mobile|desktop|web|iOS"
-        + r"|launch|day|weekdays|weekends|production|staging|completion|approval"
-        + r"|delivery|request|acceptance|receipt|arrival|merge|deploy|push|sign-off"
-        + r"|each|every|any|all|both|one|some)\b)"
-        + r"[a-z][\w'-]*(?: [\w'-]+){0,2}(?:,(?=\s)|"
+        + r"(?:Regarding|As for|Concerning|With regards? to|In terms of"
+        + r"|When it comes to) [^.!?:,\n]{1,40}(?:,(?=\s)|"
         + _LABEL_COLON
         + r")",
-        re.MULTILINE,
+        _LABEL_FLAGS,
     ),
-    # "For the agent that messages clients: ..." A clause with its own subject or
-    # verb ("For this build I'd plan three stages: ...") is a sentence, not a label.
+    # "On the budget: your range works." A clause with its own subject or verb
+    # ("On Monday I ship the first build: ...") is a sentence.
     re.compile(
         _SENTENCE_START
-        + r"For (?!(?:example|instance|context|reference|now|scale)\b)"
-        + r"(?![^:\n]*\b(?:I|I'd|I'll|you|we|it|is|are|was|were)\b)"
-        + r"[^.!?:,\n]{1,70}"
+        + r"(?:On|Re) "
+        + r"(?![^:\n]{0,40}\b(?:I|I['’]d|I['’]ll|I['’]m|we|is|are|was|were)\b)"
+        + r"[^.!?:,\n]{1,40}"
         + _LABEL_COLON,
-        re.MULTILINE,
+        _LABEL_FLAGS,
+    ),
+    # "On overlap, I'm in ..." Only a topic a proposal discusses, bare or behind
+    # "the" or "your": "On mobile," and "On previous projects," are ordinary.
+    re.compile(
+        _SENTENCE_START + r"On (?:(?:the|your) )?(?:" + _MEMO_TOPICS + r"),(?=\s)",
+        _LABEL_FLAGS,
+    ),
+    # "For the agent that messages clients: ...", "For the dashboard you describe:
+    # ...". A plan line ("For the first milestone: a working import") stays.
+    re.compile(
+        _SENTENCE_START
+        + r"For (?:the|your|that|this|an?) [^.!?:,\n]{0,40}?"
+        + r"\b(?:that|which|you|your|you['’]re|you['’]ve)\b[^.!?:,\n]{0,60}"
+        + _LABEL_COLON,
+        _LABEL_FLAGS,
     ),
 )
-# A closing saying: the general line a paragraph lands on in place of a fact.
+# A closing saying: the general line a paragraph lands on in place of a fact. Kept
+# to the saying's own forms, since "that is the job I did for two years" and "the
+# gap is the difference between 40 ms and 400 ms" are facts.
 _APHORISM_RES: Final = (
     re.compile(
-        r"\b(?:is|are|was|were|that's|that is|it's|it is) the difference between\b",
+        r"\b(?:that|this|which|it)(?:['’]s| is) the difference between\b",
         re.IGNORECASE,
     ),
-    re.compile(r"\b(?:is|are) what separates?\b", re.IGNORECASE),
     re.compile(
-        r"\bthat(?:'s| is) the (?:whole |entire |real )?"
-        r"(?:point|job|game|trick|test)\b",
-        re.IGNORECASE,
+        r"\b(?:is|are) the difference between an? (?![^.!?\n]*\d)", re.IGNORECASE
+    ),
+    re.compile(
+        _SENTENCE_START
+        + r"The difference between an? [^.!?\d\n]{1,60} and [^.!?\d\n]{1,60} is\b",
+        re.IGNORECASE | re.MULTILINE,
+    ),
+    re.compile(r"\b(?:that|this|which)(?:['’]s| is) what separates?\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:that|this|which)(?:['’]s| is) the (?:whole |entire |real )?"
+        r"(?:point|job|game|trick|test)(?=[.!](?:\s|$)|$)",
+        re.IGNORECASE | re.MULTILINE,
     ),
 )
 # Emphasis words that claim a contrast nobody raised ("what actually ships").
-_INTENSIFIER_RE: Final = re.compile(
-    r"\b(?:actually|genuinely|truly|literally)\b", re.IGNORECASE
-)
+_INTENSIFIER_RE: Final = re.compile(r"\b(?:actually|genuinely|truly)\b", re.IGNORECASE)
 # The drafting rules' own banned list, so the lint enforces what the prompt asks.
+# Lower case only: "Realm", "Catalyst" and "Tapestry" are products. "leverage" is
+# flagged as a verb, since the noun is a term of trade in finance.
 _BANNED_WORD_RE: Final = re.compile(
-    r"\b(?:delv(?:e|es|ed|ing)|tapestry|vibrant|crucial|comprehensive|meticulous(?:ly)?"
+    r"\b(?:delv(?:e|es|ed|ing)|tapestry|vibrant|crucial|comprehensive"
+    r"|meticulous(?:ly)?"
     r"|embark(?:s|ed|ing)?|robust|seamless(?:ly)?|groundbreaking"
-    r"|leverag(?:e|es|ed|ing)|synerg(?:y|ies)|transformative|paramount|multifaceted"
+    r"|leverag(?:es|ing)|leverage (?:the|my|your|our|an?|its|their|this|that|existing)"
+    r"|synerg(?:y|ies)|transformative|paramount|multifaceted"
     r"|myriad|cornerstone|reimagin(?:e|es|ed|ing)|empower(?:s|ed|ing)?|catalyst"
     r"|invaluable|bustling|nestled|realm)\b"
-    r"|\bin today's\b|\bplays? a crucial role\b|\bI hope this helps\b",
-    re.IGNORECASE,
+    r"|\bplays? a crucial role\b|\bI hope this helps\b"
+)
+_BANNED_OPENING_RE: Final = re.compile(
+    _SENTENCE_START
+    + r"In today['’]s (?:[\w-]+ ){0,2}"
+    + r"(?:world|age|landscape|market|economy|environment|era|climate)\b",
+    re.IGNORECASE | re.MULTILINE,
 )
 # A sentence past this is a spec sheet in one breath. The owner's own example
 # letters run to the mid-forties at most.
 _LONG_SENTENCE_WORDS: Final = 45
+# Long enough to quote such a sentence whole for the repair to split.
+_LONG_SENTENCE_EXCERPT_LEN: Final = 1000
+# Where a sentence ends: a terminator, with any closing quote or bracket, before
+# whitespace or the end. A dot inside a word (Node.js, example.com) is not one.
+_SENTENCE_BREAK_RE: Final = re.compile(r"[.!?]+[\"')\]]*(?=\s|$)")
+# Abbreviations that often end a sentence: before a capital they are a boundary.
+_FINAL_ABBREVIATIONS: Final = frozenset({"etc", "inc", "ltd", "jr", "sr"})
 # The owner's apply-form bookkeeping: an hourly figure squared with the fixed total,
 # or what the platform's form shows. The client never needs any of it. Every other
 # figure (a quote, a ledger that matches to the cent, a checkout form's prices) is
@@ -678,15 +750,19 @@ def _paragraphs(section: str) -> list[str]:
 
 
 def _sentences(text: str) -> list[str]:
-    """The section's sentences. A line break ends one, and a dot after a titlecase
-    abbreviation ("Dr.", "e.g.") does not."""
+    """The section's sentences. A line break ends one. A dot after an abbreviation
+    ("Dr.", "e.g.") does not, unless the abbreviation is one that ends sentences
+    ("etc.", "Inc.") and a capital follows."""
     out: list[str] = []
     for line in text.splitlines():
         start = 0
-        for m in _TERMINAL_SPLIT_RE.finditer(line):
+        for m in _SENTENCE_BREAK_RE.finditer(line):
             head = line[start : m.start()].split()
-            if head and head[-1].rstrip(".").casefold() in _ABBREVIATIONS:
-                continue
+            word = head[-1].rstrip(".").casefold() if head else ""
+            if word in _ABBREVIATIONS:
+                rest = line[m.end() :].lstrip()
+                if not (word in _FINAL_ABBREVIATIONS and rest[:1].isupper()):
+                    continue
             out.append(line[start : m.end()].strip())
             start = m.end()
         out.append(line[start:].strip())
@@ -747,7 +823,11 @@ def _lint_section(text: str, location: str) -> list[dict[str, str]]:
         for m in rex.finditer(text):
             if not _overlaps(m.span(), labels):
                 labels.append(m.span())
-                findings.append(_finding("label_opener", location, m.group(0)))
+                findings.append(
+                    _finding(
+                        "label_opener", location, m.group(0), _SENTENCE_EXCERPT_LEN
+                    )
+                )
     announced: list[tuple[int, int]] = []
     for rex in _CANDOUR_RES:
         for m in rex.finditer(text):
@@ -760,7 +840,9 @@ def _lint_section(text: str, location: str) -> list[dict[str, str]]:
     for sentence in _sentences(text):
         if len(sentence.split()) > _LONG_SENTENCE_WORDS:
             findings.append(
-                _finding("long_sentence", location, sentence, _SENTENCE_EXCERPT_LEN)
+                _finding(
+                    "long_sentence", location, sentence, _LONG_SENTENCE_EXCERPT_LEN
+                )
             )
     for rex in _TIC_PHRASE_RES:
         findings += [
@@ -781,7 +863,8 @@ def _lint_section(text: str, location: str) -> list[dict[str, str]]:
     ]
     findings += [
         _finding("banned_word", location, m.group(0))
-        for m in _BANNED_WORD_RE.finditer(text)
+        for rex in (_BANNED_WORD_RE, _BANNED_OPENING_RE)
+        for m in rex.finditer(text)
     ]
     seen: set[str] = set()
     for rex in _RECONCILIATION_ANCHORS:
@@ -868,30 +951,44 @@ _REPAIR_INSTRUCTIONS: Final[Mapping[str, str]] = {
         "This section opens on a chopped two-beat motto. Say it as a full sentence."
     ),
     "candour_announcement": (
-        "Delete the phrase that ANNOUNCES a disclosure; keep the content after it."
+        "Each flagged phrase ANNOUNCES a disclosure instead of making it. Delete "
+        "the phrase and keep what it introduced, reworded only as far as the "
+        "sentence needs to stand. Do not put another announcing word in its place. "
+        "Leave a flagged phrase that is an ordinary part of its sentence."
     ),
     "label_opener": (
         "Each flagged phrase is a label standing in front of the sentence it "
         'announces ("One question on the storage side:", "The honest version:", "On '
         'overlap,"). Delete the label and start with the sentence itself, reworded '
-        "only as far as it needs to stand alone. A closing question stays a "
-        "question, asked directly. Leave a flagged phrase that is an ordinary part "
-        'of its sentence (a place, a time, a platform: "On mobile, ...").'
+        "only as far as it needs to stand alone, and without another opener of the "
+        'same kind ("When it comes to ...") in its place. A closing question stays '
+        "a question, asked directly. Leave, unchanged, a flagged phrase that is an "
+        "ordinary part of its sentence: a place, a time, a platform, a condition, "
+        "or which item of a plan the line is about."
     ),
     "long_sentence": (
-        "Each flagged sentence runs over 45 words. Split it at a natural seam into "
-        "two sentences, or cut a clause. Do not add new claims, and do not join the "
-        "halves with a semicolon."
+        f"Each flagged sentence runs over {_LONG_SENTENCE_WORDS} words. Split it at "
+        f"natural seams into sentences of at most {_LONG_SENTENCE_WORDS} words, or "
+        "cut a clause. Do not add new claims, do not join the pieces with a "
+        "semicolon, and do not open a piece with a label and a colon."
     ),
     "aphorism": (
-        "Each flagged sentence lands on a general saying in place of a fact. Delete "
-        "the sentence, or cut it back to the concrete statement already in it."
+        "Each flagged sentence may land on a general saying in place of a fact "
+        '("... is the difference between a demo and a product", "That is the '
+        'whole point."). Delete each one that does, or cut it back to the concrete '
+        "statement already in it. Keep, unchanged, a flagged sentence that states "
+        "a fact about the work: a measured gap, a calculation, what a system does."
     ),
     "intensifier": (
-        'Delete each flagged emphasis word ("actually", "genuinely", "truly", '
-        '"literally") and leave the rest of its sentence as it is.'
+        'Delete each flagged emphasis word ("actually", "genuinely", "truly") '
+        "where the sentence says the same without it, and leave the rest of the "
+        "sentence as it is. Do not put another emphasis word in its place. Leave "
+        "one inside words quoted from the client."
     ),
-    "banned_word": ("Replace each flagged word or phrase with a plain one, or cut it."),
+    "banned_word": (
+        "Replace each flagged word or phrase with a plain one, or cut it. Leave "
+        "one that is a product's name or a term of the client's trade."
+    ),
     "long_paragraph": (
         "This paragraph runs over 90 words. Split it or cut it down. Do not add new "
         "claims."
