@@ -120,6 +120,7 @@ function props(overrides: Partial<QueueProps> = {}): QueueProps {
     pipeline: "jobs",
     stage: "review",
     hideFull: true,
+    savedOnly: false,
     sort: "score",
     explicit: false,
     filtered: false,
@@ -343,6 +344,7 @@ describe("filters, sorting and saved preferences", () => {
       pipeline: "",
       stage: "",
       hideFull: true,
+      savedOnly: false,
       sort: "score",
     });
     expect(loadPrefs(memory())).toEqual(DEFAULT_PREFS);
@@ -357,9 +359,10 @@ describe("filters, sorting and saved preferences", () => {
       sort: "newest",
     });
     expect(parsePrefs("{not json")).toEqual(DEFAULT_PREFS);
-    expect(parsePrefs('{"sort":"loudest","hideFull":"no"}')).toEqual(
+    expect(parsePrefs('{"sort":"loudest","hideFull":"no","savedOnly":"yes"}')).toEqual(
       DEFAULT_PREFS,
     );
+    expect(parsePrefs('{"savedOnly":true}').savedOnly).toBe(true);
     expect(loadPrefs(memory({ [PREFS_KEY]: '{"stage":"all"}' })).stage).toBe(
       "all",
     );
@@ -381,6 +384,7 @@ describe("filters, sorting and saved preferences", () => {
       pipeline: "jobs",
       stage: "review",
       hideFull: true,
+      savedOnly: false,
       sort: "score" as const,
       pipelines: props().pipelines,
       stages: props().stages,
@@ -388,7 +392,20 @@ describe("filters, sorting and saved preferences", () => {
     expect(savedView({ ...DEFAULT_PREFS, stage: "review" }, base)).toBeNull();
     expect(
       savedView({ ...DEFAULT_PREFS, stage: "open", sort: "newest" }, base),
-    ).toEqual({ pipeline: "jobs", stage: "open", full: "hide", sort: "newest" });
+    ).toEqual({
+      pipeline: "jobs",
+      stage: "open",
+      full: "hide",
+      saved: "all",
+      sort: "newest",
+    });
+    expect(savedView({ ...DEFAULT_PREFS, stage: "review", savedOnly: true }, base)).toEqual({
+      pipeline: "jobs",
+      stage: "review",
+      full: "hide",
+      saved: "only",
+      sort: "score",
+    });
     // A removed pipeline and a stage the pipeline lacks fall back, so nothing
     // redirects again on the next visit.
     expect(
@@ -399,7 +416,13 @@ describe("filters, sorting and saved preferences", () => {
     ).toBeNull();
     expect(
       savedView({ ...DEFAULT_PREFS, pipeline: "all", stage: "triage" }, base),
-    ).toEqual({ pipeline: "all", stage: "triage", full: "hide", sort: "score" });
+    ).toEqual({
+      pipeline: "all",
+      stage: "triage",
+      full: "hide",
+      saved: "all",
+      sort: "score",
+    });
   });
   it("keeps a dismissed card only where the stage filter still covers it", () => {
     expect(afterDismiss([full, sparse], str(full.id), "")).toEqual([sparse]);
@@ -525,6 +548,15 @@ describe("queue rendering", () => {
     );
     expect(render({ hideFull: false, sort: "newest" })).toContain(
       'name="full" value="show"',
+    );
+    // The Saved chip is off until asked for, and submits with the other controls.
+    expect(html).toContain('name="saved" value="all"');
+    expect(html).toMatch(/aria-pressed="false"[^>]*>Saved only<\/button>/);
+    const savedOnly = render({ savedOnly: true });
+    expect(savedOnly).toContain('name="saved" value="only"');
+    expect(savedOnly).toMatch(/aria-pressed="true"[^>]*>Saved only<\/button>/);
+    expect(render({ items: [], filtered: true, savedOnly: true })).toContain(
+      "Show all jobs",
     );
     // Read-only hosts get neither the stage select nor dismiss.
     const quiet = render();
@@ -754,6 +786,21 @@ describe("queue screen", () => {
       expect.objectContaining({ sort: "score", stage_id: "review" }),
     );
   });
+  it("asks for saved jobs only when the saved view says so", async () => {
+    const api = {
+      ...shell({
+        "leads.ui.catalog": ok({ items: catalog }),
+        "leads.ui.queue": ok({ items: [] }),
+      }),
+      preference: () => '{"savedOnly":true}',
+    };
+    await screens.queue({ shell: api, query: {} });
+    expect(api.call).toHaveBeenNthCalledWith(
+      2,
+      "leads.ui.queue",
+      expect.objectContaining({ saved_only: true }),
+    );
+  });
   it("checks a saved view against the catalog like a URL's", async () => {
     const api = {
       ...shell({
@@ -782,6 +829,7 @@ describe("queue screen", () => {
       pipeline: "",
       stage: "",
       full: "show",
+      saved: "all",
       sort: "score",
     });
   });
@@ -811,6 +859,10 @@ describe("queue screen", () => {
     expect(
       queueScope(catalog, { stage: "open", full: "show", sort: "newest" }).input,
     ).toMatchObject({ stage_id: null, hide_full: false, sort: "newest" });
+    expect(queueScope(catalog, {}).input).not.toHaveProperty("saved_only");
+    const saved = queueScope(catalog, { saved: "only" });
+    expect(saved.savedOnly).toBe(true);
+    expect(saved.input).toMatchObject({ saved_only: true });
     const two = queueScope(
       [...catalog, { ...catalog[0], id: "01a133b6-b2ea-7928-ace7-000000000002", name: "More jobs" }],
       {},

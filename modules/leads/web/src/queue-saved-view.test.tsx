@@ -42,6 +42,7 @@ function props(overrides: Partial<QueueProps> = {}): QueueProps {
     pipeline: "jobs",
     stage: "review",
     hideFull: true,
+    savedOnly: false,
     sort: "score",
     explicit: false,
     filtered: false,
@@ -101,6 +102,25 @@ describe("saved queue view (#369)", () => {
     );
     expect(replace).not.toHaveBeenCalled();
     expect(savePreference).not.toHaveBeenCalled();
+  });
+
+  it("carries the Saved only chip into the saved view and the reload", async () => {
+    const savePreference = vi.fn(async () => {});
+    act(() => root.render(<JobQueue {...props({ savePreference })} />));
+    const chip = Array.from(
+      host.querySelectorAll<HTMLButtonElement>("button"),
+    ).find(
+      (button) => button.textContent === "Saved only",
+    );
+    if (!chip) throw new Error("no Saved only chip");
+    await act(async () => chip.click());
+    expect(savePreference).toHaveBeenCalledWith(
+      "queue",
+      expect.stringContaining('"savedOnly":true'),
+    );
+    expect(assign).toHaveBeenCalledTimes(1);
+    const url = new URL(String(assign.mock.calls[0]?.[0]));
+    expect(url.searchParams.get("saved")).toBe("only");
   });
 
   it("saves a new choice, then reloads the view it names", async () => {
