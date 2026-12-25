@@ -372,6 +372,7 @@ def test_the_lint_finds_announced_disclosures_sayings_and_stock_words() -> None:
         "I use Mac Catalyst to ship the iPad app to desktop.",
         "The bot caps leverage at 3x.",
         "You have more leverage the earlier you negotiate.",
+        "The client has leverage in the contract negotiation.",
         "In today's standup I can demo it.",
     ):
         assert _found(kept) == [], kept
