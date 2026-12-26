@@ -326,7 +326,11 @@ class Reader:
         remaining = self.deadline - started
         if remaining < FETCH_START_SECONDS or self._spent >= RUN_SECONDS:
             return "no_time", None
-        budget = min(FETCH_BUDGET_SECONDS, remaining - (FETCH_START_SECONDS - 3.0))
+        budget = min(
+            FETCH_BUDGET_SECONDS,
+            RUN_SECONDS - self._spent,
+            remaining - (FETCH_START_SECONDS - 3.0),
+        )
         # Requests are counted, read or failed, so a file host that is down costs a
         # posting three short waits at most.
         self._requests += 1

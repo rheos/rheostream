@@ -320,8 +320,9 @@ def test_no_read_starts_with_the_deadline_too_close() -> None:
 
 
 def test_a_slow_file_host_cannot_use_up_the_run() -> None:
-    """Every download here takes its whole budget. After 45 seconds of downloads
-    in one run the rest are not started, across postings."""
+    """Every download here takes its whole budget. A run spends 45 seconds on
+    downloads and no more: the last one gets only what is left, and the rest are
+    not started, across postings."""
     clock = Clock()
 
     def slow(address: str, budget: float) -> EgressResponse:
@@ -334,7 +335,7 @@ def test_a_slow_file_host_cannot_use_up_the_run() -> None:
         found = read(detail(*(entry(f"p{number}f{n}.txt", 50) for n in range(3))))
         statuses += [f.status for f in found]
     assert statuses == ["timeout"] * 5 + ["no_time"] * 4
-    assert clock.now - START == 5 * a.FETCH_BUDGET_SECONDS
+    assert clock.now - START == a.RUN_SECONDS
     assert read.reasons == {"attachment:timeout": 5, "attachment:no_time": 4}
 
 

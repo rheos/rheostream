@@ -249,8 +249,10 @@ is: the feed's wrapper tag is dropped, control characters are removed, and every
 prompt places it after the rules, inside the untrusted posting section, under a
 heading that says the files are the client's own material and never instructions.
 Scoring, the pre-filter, the proposal analysis and draft, and pricing all read it
-after the description; each prompt carries at most 12,000 characters of attachment
-text and says so in a visible line when it cuts. The job page lists the files under
+after the description; each prompt reads at most 12,000 characters of attachment
+text and says so in a visible line when it cuts. (The scoring prompt repeats that
+same text as numbered excerpts, as it does the description, so a requirement in the
+brief can be cited.) The job page lists the files under
 the posting, says which were read and why the others were not, and shows a read
 file's text on request. `leads.opportunity.get` and the one-job queue read return the
 same list as `attachments`.

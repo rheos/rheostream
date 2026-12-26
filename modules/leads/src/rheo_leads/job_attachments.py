@@ -11,9 +11,11 @@ posting, under a label that says what it is, and no reader treats it as
 instructions. A file's name is client-written too and is cleaned to one short line
 before it is stored (:func:`clean_name`).
 
-A prompt carries at most :data:`PROMPT_CHARS` characters of attachment text over
+A prompt reads at most :data:`PROMPT_CHARS` characters of attachment text over
 all of a job's files. What does not fit is cut, and the cut is said in the prompt
 (:func:`prompt_block`), so a reader never takes a partial brief for the whole one.
+The scoring prompt shows that same text a second time as numbered excerpts, as it
+does the description, so a requirement in the brief can be cited by number.
 """
 
 import hashlib
