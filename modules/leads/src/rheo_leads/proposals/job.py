@@ -594,6 +594,9 @@ def _job_input(claimed: Claimed) -> JobInput:
         title=claimed.title,
         description=unwrapped(fields.get("message", "")),
         attached=job_attachments.prompt_block(claimed.attachments),
+        attached_text=job_attachments.excerpt_source(
+            claimed.attachments, budget=job_attachments.PROMPT_CHARS
+        ),
         platform=fields.get(EXTENSION + "platform") or "upwork",
         budget_min=fields.get(EXTENSION + "budget_min"),
         budget_max=fields.get(EXTENSION + "budget_max"),

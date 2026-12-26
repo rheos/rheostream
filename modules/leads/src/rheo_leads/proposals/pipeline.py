@@ -65,6 +65,8 @@ class JobInput:
     # (``job_attachments.prompt_block``): untrusted like the description, which it
     # follows wherever a prompt takes the posting. Empty when there are none.
     attached: str = ""
+    # The read files' text alone, for matching the client's own words.
+    attached_text: str = ""
     platform: str = "upwork"
     budget_min: str | None = None
     budget_max: str | None = None
@@ -149,7 +151,9 @@ def generate(
 
     anecdotes = prompts.select_anecdotes(
         policy.anecdotes,
-        f"{job.title}\n{posting}",
+        # The client's own words only: the attachments block's heading and kind
+        # labels ("data", "image") are ours and would match story tags.
+        f"{job.title}\n{job.description}\n{job.attached_text}",
         analysis["story_asks"],
     )
     # Pricing: a posting that asks for a quote, and no milestones yet, is priced

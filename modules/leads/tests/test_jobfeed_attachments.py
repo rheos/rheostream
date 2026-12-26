@@ -608,3 +608,33 @@ def test_the_view_gives_text_only_for_a_file_that_was_read() -> None:
             "text": BRIEF,
         },
     ]
+
+
+# --- what a row can hold -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("size", [2**63, 10**30, -1, 1.5, True, "12", None])
+def test_a_size_a_row_cannot_hold_is_no_size(size: object) -> None:
+    (found,) = a.listed({"attachments": [{"fileName": "photo.jpg", "fileSize": size}]})
+    assert found.size_bytes is None
+
+
+def test_the_largest_size_a_row_holds_is_kept() -> None:
+    (found,) = a.listed(
+        {"attachments": [{"fileName": "photo.jpg", "fileSize": 2**63 - 1}]}
+    )
+    assert found.size_bytes == 2**63 - 1
+
+
+def test_a_name_loses_what_a_row_or_a_reader_cannot_take() -> None:
+    """A lone surrogate (a text column refuses it), a double quote (the name is
+    shown between double quotes) and characters that hide or reorder text."""
+    name = 'ph\ud800oto "final"\u202e\u200b.jpg'
+    assert job_attachments.clean_name(name) == "ph oto 'final'.jpg"
+    assert a.kind_of(job_attachments.clean_name(name)) == "image"
+
+
+def test_stored_text_has_no_lone_surrogate() -> None:
+    text, cut = job_attachments.clean_text("Scope:\ud800 three screens\udfff.")
+    assert (text, cut) == ("Scope: three screens.", False)
+    text.encode("utf-8")

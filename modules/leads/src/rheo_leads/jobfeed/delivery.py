@@ -16,7 +16,8 @@ underscores and digests are hex, so neither ``;`` nor ``=`` can occur inside one
 
 A posting's attachments (:mod:`rheo_leads.jobfeed.attachments`) are stored in the
 same savepoint as the delivery that carries its description, and only when that
-delivery was accepted: a refused or conflicting one stores none.
+delivery was accepted: a refused or conflicting one stores none. They replace
+whatever an earlier read of the posting stored, an empty list included.
 
 Each acceptance runs in its own savepoint. The caller holds the workspace lifecycle
 lock before the first one, so rolling a savepoint back never releases it.
@@ -200,7 +201,7 @@ class _Planned:
     carried: dict[str, str]
     stored: dict[str, str] | None
     tracked: bool
-    attachments: tuple[job_attachments.Attachment, ...] = ()
+    attachments: tuple[job_attachments.Attachment, ...] | None = None
 
 
 def deliver(
@@ -252,7 +253,7 @@ def deliver(
                     carried,
                     stored,
                     tracked,
-                    sighting.attachments if sighting.detail_ok else (),
+                    sighting.attachments if sighting.detail_ok else None,
                 )
             )
     sequences = state.next_seq(
@@ -315,7 +316,9 @@ def _accept(
                 now=now,
                 keep_digests=conflict,
             )
-            if plan.attachments and not conflict:
+            # ``None`` is a posting no detail read looked at this run. A read that
+            # listed no files replaces what an earlier read stored.
+            if plan.attachments is not None and not conflict:
                 job_attachments.replace_for_posting(
                     uow,
                     posting_id=posting.posting_id,

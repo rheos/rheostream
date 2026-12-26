@@ -323,7 +323,9 @@ function AttachmentList({ items }: { items: AttachmentView[] }) {
             </span>
             {item.read ? (
               <details className={styles.attachmentText}>
-                <summary>Show the text</summary>
+                <summary>
+                  Show the text<span className={styles.srOnly}> of {item.name}</span>
+                </summary>
                 <div className={styles.posting}>
                   <div className={styles.postingText}>{item.text}</div>
                   <div className={styles.postingCopy}>

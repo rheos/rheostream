@@ -90,10 +90,11 @@ class Sighting:
     """A saved job whose detail read failed, described from its listing instead
     (:func:`~rheo_leads.jobfeed.normalize.from_listing`): delivered, but without
     the figures only a detail read supplies."""
-    attachments: tuple[Attachment, ...] = ()
+    attachments: tuple[Attachment, ...] | None = None
     """The files the posting's detail read listed, with the text of those that
-    were read (:mod:`rheo_leads.jobfeed.attachments`). Only a sighting whose
-    detail read succeeded in this run carries any."""
+    were read (:mod:`rheo_leads.jobfeed.attachments`). ``None`` when no detail
+    read looked at them in this run, which leaves what is stored alone; an empty
+    tuple when a read listed none, which replaces it."""
 
 
 @dataclass(frozen=True)
@@ -646,7 +647,7 @@ def read_details(
         described = None if found is None else _described(posting, found, job_hosts)
         if described is not None:
             updated.append(
-                Sighting(described, detail_ok=True, attachments=files.get(key, ()))
+                Sighting(described, detail_ok=True, attachments=files.get(key))
             )
             continue
         # A saved job whose read was made and failed (refused, or no description)

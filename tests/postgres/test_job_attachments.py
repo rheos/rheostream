@@ -354,13 +354,19 @@ def test_a_malformed_attachment_list_never_costs_the_posting(
     mcp: FakeMcpServer,
 ) -> None:
     c = connected_collector(intake, served)
-    mcp.feeds = {"best_match": [[feed_row(731), feed_row(732)]]}
+    mcp.feeds = {"best_match": [[feed_row(731), feed_row(732), feed_row(733)]]}
     broken = detail_document()
     broken["attachments"] = {"fileName": BRIEF}
     mcp.details = {
         "731": broken,
         "732": with_files(
             {"fileName": "  odd\nname\x00.txt ", "fileSize": "big", "link": 7}
+        ),
+        # What a row cannot hold: a size past a 64-bit integer and a name with a
+        # lone surrogate. Either one, stored as sent, would undo the whole run.
+        "733": with_files(
+            {"fileName": "ph\ud800oto.jpg", "fileSize": 2**63},
+            {"fileName": IMAGE, "fileSize": 10**30},
         ),
     }
     collected(c, clock)
@@ -369,8 +375,12 @@ def test_a_malformed_attachment_list_never_costs_the_posting(
     assert shape(stored(intake, "~02732")) == [
         ("odd name .txt", None, "text", "no_link", None)
     ]
+    assert shape(stored(intake, "~02733")) == [
+        ("ph oto.jpg", None, "image", "not_text", None),
+        (IMAGE, None, "image", "not_text", None),
+    ]
     assert mcp.file_requests == []
-    assert runs(c)[0]["imported"] == 2
+    assert runs(c)[0]["imported"] == 3
 
 
 # --- scoring -------------------------------------------------------------------------

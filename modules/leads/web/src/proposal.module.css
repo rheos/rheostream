@@ -162,9 +162,9 @@
   grid-column: 1 / -1;
 }
 .attachmentText summary {
-  display: inline-flex;
-  align-items: center;
+  width: fit-content;
   min-height: var(--rs-size-control);
+  line-height: var(--rs-size-control);
   color: var(--rs-color-accent);
   cursor: pointer;
 }
@@ -173,6 +173,14 @@
 }
 .attachmentText[open] summary {
   color: var(--rs-color-ink);
+}
+.srOnly {
+  position: absolute;
+  width: var(--rs-size-hairline);
+  height: var(--rs-size-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .paste {
   margin-top: var(--rs-space-3);

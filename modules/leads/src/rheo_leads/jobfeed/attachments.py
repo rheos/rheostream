@@ -55,7 +55,7 @@ from rheo_core.connectors.egress import (
     open_client,
 )
 
-from rheo_leads.job_attachments import Attachment, clean_name, clean_text
+from rheo_leads.job_attachments import Attachment, clean_name, clean_size, clean_text
 from rheo_leads.jobfeed.upstream import Checkpoint
 
 MAX_LISTED: Final = 20
@@ -140,12 +140,11 @@ def listed(detail: Mapping[str, object]) -> tuple[Listed, ...]:
         if not isinstance(entry, Mapping):
             continue
         name = clean_name(entry.get("fileName"))
-        size = entry.get("fileSize")
         link = entry.get("link")
         found.append(
             Listed(
                 name=name,
-                size_bytes=size if type(size) is int and size >= 0 else None,
+                size_bytes=clean_size(entry.get("fileSize")),
                 kind=kind_of(name),
                 link=link if isinstance(link, str) and link else None,
             )
