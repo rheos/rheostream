@@ -61,6 +61,10 @@ class Ask(Protocol):
 class JobInput:
     title: str
     description: str
+    # The posting's attachments as a prompt carries them
+    # (``job_attachments.prompt_block``): untrusted like the description, which it
+    # follows wherever a prompt takes the posting. Empty when there are none.
+    attached: str = ""
     platform: str = "upwork"
     budget_min: str | None = None
     budget_max: str | None = None
@@ -101,9 +105,12 @@ def generate(
     today: date | None = None,
 ) -> Result:
     policy = profile.policy
+    posting = (
+        f"{job.description}\n\n{job.attached}" if job.attached else job.description
+    )
     context = prompts.job_context(
         job.title,
-        job.description,
+        posting,
         platform=job.platform,
         budget_min=job.budget_min,
         budget_max=job.budget_max,
@@ -142,7 +149,7 @@ def generate(
 
     anecdotes = prompts.select_anecdotes(
         policy.anecdotes,
-        f"{job.title}\n{job.description}",
+        f"{job.title}\n{posting}",
         analysis["story_asks"],
     )
     # Pricing: a posting that asks for a quote, and no milestones yet, is priced
@@ -160,7 +167,7 @@ def generate(
                     milestones.task(
                         policy.pricing,
                         title=job.title,
-                        description=job.description,
+                        description=posting,
                         budget_min=job.budget_min,
                         budget_max=job.budget_max,
                         per_unit=analysis["per_unit"],

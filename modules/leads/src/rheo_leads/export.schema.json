@@ -2700,6 +2700,80 @@
       "type": "object",
       "properties": {
         "record_type": {
+          "const": "leads.job_attachment"
+        },
+        "posting_id": {
+          "type": "string"
+        },
+        "ordinal": {
+          "type": "integer"
+        },
+        "file_name": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "content": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "content_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "record_type",
+        "posting_id",
+        "ordinal",
+        "file_name",
+        "size_bytes",
+        "kind",
+        "status",
+        "content",
+        "content_digest",
+        "truncated",
+        "recorded_at"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "record_type": {
           "const": "leads.jobsearch_profile"
         },
         "singleton": {

@@ -25,6 +25,7 @@ import {
 import type { FinishState } from "./finish-connecting";
 import { PasteCapture } from "./paste-capture";
 import { JobPaste } from "./job-paste";
+import { attachmentsOf } from "./attachments";
 import { ProposalWorkflow } from "./proposal-workflow";
 import { ReviewQueue } from "./review-view";
 import { ScoringView } from "./scoring-view";
@@ -1333,6 +1334,7 @@ export async function detail({ shell, query }: ScreenProps) {
           opportunityRef={str(envelope.ref)}
           proposal={proposal}
           posting={unwrapped(str(job.description))}
+          attachments={attachmentsOf(job.attachments)}
           paste={paste}
         />
       ) : null}

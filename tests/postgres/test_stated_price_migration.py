@@ -25,7 +25,7 @@ from postgres.test_module_upgrade import upgrade
 pytestmark = pytest.mark.postgres
 REVISION = "0021_stated_price"
 # The package head the upgrade moves to; 0022 and 0023 follow this file's revision.
-HEAD = "0023_saved_jobs"
+HEAD = "0024_job_attachments"
 PREVIOUS = "0020_current_handoff"
 FIELDS = {
     "ext.jobsearch.stated_price_min": ("decimal", [], "/stated_price_min"),
@@ -41,7 +41,12 @@ FIELDS = {
 def rewind(i: Intake) -> None:
     with open_unit_of_work(i.ctx) as uow:
         undone = rewind_leads(uow.connection, PREVIOUS)
-        assert undone == (HEAD, "0022_reopen_closed_jobs", REVISION)
+        assert undone == (
+            HEAD,
+            "0023_saved_jobs",
+            "0022_reopen_closed_jobs",
+            REVISION,
+        )
         uow.connection.execute(
             delete(module_schema_version).where(
                 module_schema_version.c.module_id == "leads",

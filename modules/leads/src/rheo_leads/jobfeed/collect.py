@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Final
 
+from rheo_leads.job_attachments import Attachment
 from rheo_leads.jobfeed.normalize import (
     NormalizedPosting,
     apply_detail,
@@ -89,6 +90,10 @@ class Sighting:
     """A saved job whose detail read failed, described from its listing instead
     (:func:`~rheo_leads.jobfeed.normalize.from_listing`): delivered, but without
     the figures only a detail read supplies."""
+    attachments: tuple[Attachment, ...] = ()
+    """The files the posting's detail read listed, with the text of those that
+    were read (:mod:`rheo_leads.jobfeed.attachments`). Only a sighting whose
+    detail read succeeded in this run carries any."""
 
 
 @dataclass(frozen=True)
@@ -556,6 +561,7 @@ def read_details(
     deadline: float,
     max_reads: int = MAX_DETAIL_READS,
     known: frozenset[str] = frozenset(),
+    attachments: Callable[[Mapping[str, object]], tuple[Attachment, ...]] | None = None,
 ) -> DetailResult:
     """One ``find_jobs get`` per unique eligible posting, at most ``max_reads``,
     none starting with the ``deadline`` too close. A ``get`` sends the feed row's
@@ -568,9 +574,15 @@ def read_details(
     day (about 400 since Nov 6 2026, reset at 00:00 UTC), and re-reading every
     posting every run spent them by mid-morning. It passes through as a refresh,
     its stored description kept, and the allowance goes on postings not seen
-    before."""
+    before.
+
+    ``attachments`` reads the files a successful detail read listed, once per
+    posting, straight after that read (their download addresses expire within
+    minutes). It makes no detail read, and whatever it returns rides on the
+    posting's sighting; without it no attachment is looked at."""
     # Each posting id's one read: its detail document when it succeeded, else None.
     details: dict[str, dict[str, object] | None] = {}
+    files: dict[str, tuple[Attachment, ...]] = {}
     updated: list[Sighting] = []
     reads = failures = 0
     reasons: Counter[str] = Counter()
@@ -628,10 +640,14 @@ def read_details(
                 reasons[reason or NO_DESCRIPTION] += 1
                 if reason in (NO_FEED_ID, NOT_READ_DEADLINE, NOT_READ_CAP):
                     unread.add(key)
+            elif attachments is not None:
+                files[key] = attachments(detail)
         found = details[key]
         described = None if found is None else _described(posting, found, job_hosts)
         if described is not None:
-            updated.append(Sighting(described, detail_ok=True))
+            updated.append(
+                Sighting(described, detail_ok=True, attachments=files.get(key, ()))
+            )
             continue
         # A saved job whose read was made and failed (refused, or no description)
         # falls back to its listing's description, so it is delivered once and not

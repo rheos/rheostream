@@ -109,6 +109,13 @@ in front of its tool names (`leads.jobfeed.tool_prefix`), and can have each run 
 provider's tools (`leads.jobfeed.list_tools`), keeping names and argument names only. An optional wire trace (`connectors.mcp_client.trace`) logs one line per request
 with no secrets and no content.
 
+A posting's attached files are the one thing the job feed reads outside the MCP session.
+The detail read lists them with short-lived download addresses; the collector fetches
+only small plain-text files, only from a host the deployment names
+(`leads.jobfeed.attachment_hosts`, empty by default), with no credential, and never
+stores or logs the address. See
+[Leads](../../modules/leads/README.md#job-feed).
+
 ### Destinations sit behind approvals
 
 Sending to a destination is an external-class operation: it needs a bound approval, a

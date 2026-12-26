@@ -742,6 +742,7 @@ RHEO__connectors__oauth_client__redirect=identity
 RHEO__connectors__oauth_client__loopback_port=33419
 RHEO__leads__jobfeed__resource_url=https://mcp.example.com/mcp
 RHEO__leads__jobfeed__job_hosts=jobs.example.com
+RHEO__leads__jobfeed__attachment_hosts=files.example.com
 RHEO__leads__jobfeed__tool_prefix=acme__
 RHEO__leads__jobfeed__list_tools=false
 ```
@@ -767,6 +768,13 @@ RHEO__leads__jobfeed__list_tools=false
   must use. A row whose URL is not `https` on one of these hosts is counted as an
   error and dropped; stored posting URLs are rebuilt on the first host in the list.
   Empty (the default) also stops a run before it starts.
+- `leads.jobfeed.attachment_hosts` (default empty) is a comma-separated list of the
+  host names a posting's attached files may be downloaded from: the exact host in the
+  download addresses the provider's detail read lists, with no scheme, port or path.
+  Only small plain-text files are fetched, over `https`, with no credential and no
+  redirect followed. While it is empty no file is fetched; each posting's files are
+  still recorded by name, size and kind, and a run's history counts the text files
+  as `attachment:host_not_allowed`. A worker restart applies a change.
 - `leads.jobfeed.tool_prefix` (default empty) goes in front of each tool name a run
   calls, so `acme__` sends `acme__list_accounts`, `acme__list_freelancer_proposals`,
   `acme__find_saved_jobs` and `acme__find_jobs`. A provider may
@@ -1035,7 +1043,9 @@ intake's alone.
 A run that finishes or stops writes one row to `leads.jobfeed_run` in the workspace
 database: when it finished, its outcome (`completed`, `partial` or `stopped`), the code it
 stopped on, the nine counts, and the failed detail reads counted by reason (for example
-`tool_error:<code>`, `no_description` or `invitations:<code>`). A run that ends because
+`tool_error:<code>`, `no_description` or `invitations:<code>`). An attached text file
+that was not read is counted there too, as `attachment:<reason>`; it is not an error
+and never makes a run partial. A run that ends because
 the connection moved on (revoked or reconnected meanwhile), or on an internal error,
 writes no row, so a gap in the history does not prove no run happened. Rows hold only
 fixed codes and counts, never a posting, a token or provider text, and are deleted after
@@ -1061,7 +1071,10 @@ turning on the wire trace below.
   postings, one page of postings above 50 proposals; at most 8 pages of 10 rows with
   configured presets); one detail read for each invited job, each saved job not
   delivered before, and each discovered posting that has 50 or fewer proposals and is
-  not marked applied, at most 60, invited and saved jobs first; then the deliveries,
+  not marked applied, at most 60, invited and saved jobs first; after each detail
+  read, at most three downloads of that posting's small text attachments from a
+  configured file host (`leads.jobfeed.attachment_hosts`), 10 seconds each at most;
+  then the deliveries,
   the report and the run's history row, committed together. An invited job is
   delivered flagged as invited, whatever its proposal count and even when it is
   marked applied; a saved job not delivered before is delivered flagged as saved,

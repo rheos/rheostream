@@ -14,11 +14,12 @@ and a missing spend, rating or hire rate is unavailable data, not a bad client. 
 platform other than Upwork carries none of these fields, so it passes untouched.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Final
 
+from rheo_leads.job_attachments import Attachment
 from rheo_leads.participant_text import unwrapped
 from rheo_leads.scoring.profile import Tier1Policy
 
@@ -74,10 +75,19 @@ class JobFacts:
     """The client invited the owner to this job."""
     saved: bool = False
     """The owner saved (bookmarked) this job on the job platform."""
+    attachments: tuple[Attachment, ...] = ()
+    """The files the client attached to the posting, with the text of those that
+    were read. Client-written, so untrusted like the description."""
 
     @classmethod
-    def from_fields(cls, title: str, fields: Mapping[str, str]) -> "JobFacts":
-        """From an opportunity's resolved field values, keyed by target."""
+    def from_fields(
+        cls,
+        title: str,
+        fields: Mapping[str, str],
+        attachments: Sequence[Attachment] = (),
+    ) -> "JobFacts":
+        """From an opportunity's resolved field values, keyed by target, and its
+        posting's attachments."""
 
         def ext(name: str) -> str | None:
             return fields.get(EXTENSION + name)
@@ -110,6 +120,7 @@ class JobFacts:
             client_hire_rate=hire_rate,
             invited=_flag(ext("invited")) is True,
             saved=_flag(ext("saved")) is True,
+            attachments=tuple(attachments),
         )
 
     @property

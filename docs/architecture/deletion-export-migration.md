@@ -181,6 +181,8 @@ never enters a workspace export; it moves with `finance state export` instead
 - **Leads** leaves out the job feed's pending authorization, its run history
   (`leads.jobfeed_run`), the model call log and the Current link repair cursor; it exports the
   job feed connection without its token reference, registered client, run claim and backoff.
+  A posting's attached files (`leads.job_attachment`, export format 18) are exported whole,
+  the text of the files that were read included; their download addresses were never stored.
 - **Current** exports every table, `source_item_link` included.
 - **Core** writes no `external_action` rows, so a pending action does not travel.
 

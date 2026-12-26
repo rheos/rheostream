@@ -14,6 +14,10 @@ Stored field digests are text: ``name=<16 hex>`` pairs sorted by name and joined
 ``;`` (:data:`DIGEST_PAIR_SEPARATOR`). Field names are lower-case letters and
 underscores and digests are hex, so neither ``;`` nor ``=`` can occur inside one.
 
+A posting's attachments (:mod:`rheo_leads.jobfeed.attachments`) are stored in the
+same savepoint as the delivery that carries its description, and only when that
+delivery was accepted: a refused or conflicting one stores none.
+
 Each acceptance runs in its own savepoint. The caller holds the workspace lifecycle
 lock before the first one, so rolling a savepoint back never releases it.
 """
@@ -31,6 +35,7 @@ from rheo_core.operations.refusals import OperationRefused
 from rheo_core.operations.transaction import call_in_transaction
 from rheo_core.refs.resolver import UnitOfWork
 
+from rheo_leads import job_attachments
 from rheo_leads.contracts import AcceptedDelivery
 from rheo_leads.jobfeed import state
 from rheo_leads.jobfeed.collect import OVER_CAP_BAND, Sighting
@@ -195,6 +200,7 @@ class _Planned:
     carried: dict[str, str]
     stored: dict[str, str] | None
     tracked: bool
+    attachments: tuple[job_attachments.Attachment, ...] = ()
 
 
 def deliver(
@@ -240,7 +246,14 @@ def deliver(
             result.skipped_dup += 1
         else:
             planned.append(
-                _Planned(posting, posting.to_body(), carried, stored, tracked)
+                _Planned(
+                    posting,
+                    posting.to_body(),
+                    carried,
+                    stored,
+                    tracked,
+                    sighting.attachments if sighting.detail_ok else (),
+                )
             )
     sequences = state.next_seq(
         uow,
@@ -302,6 +315,13 @@ def _accept(
                 now=now,
                 keep_digests=conflict,
             )
+            if plan.attachments and not conflict:
+                job_attachments.replace_for_posting(
+                    uow,
+                    posting_id=posting.posting_id,
+                    attachments=plan.attachments,
+                    now=now,
+                )
     except OperationRefused:
         # Nothing of this row remains, so its number is still free next run.
         result.errors += 1

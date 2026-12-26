@@ -31,7 +31,7 @@ from postgres.test_module_upgrade import upgrade
 
 pytestmark = pytest.mark.postgres
 REVISION = "0009_jobfeed_collector"
-HEAD = "0023_saved_jobs"
+HEAD = "0024_job_attachments"
 NEW_TABLES = {
     "jobfeed_connection",
     "jobfeed_authorization",
@@ -57,6 +57,8 @@ PROPOSAL_TABLES = {
     "jobfeed_run",
     # 0020_current_handoff
     "current_link_cursor",
+    # 0024_job_attachments
+    "job_attachment",
 }
 
 
@@ -182,6 +184,7 @@ def test_populated_0008_upgrades_additively_to_the_fresh_schema(
         undone = rewind_leads(uow.connection, "0008_attach_by_field")
         assert undone == (
             HEAD,
+            "0023_saved_jobs",
             "0022_reopen_closed_jobs",
             "0021_stated_price",
             "0020_current_handoff",
@@ -263,6 +266,11 @@ def test_declared_tables_match_the_migrated_schema(intake: Intake) -> None:
     history = {"jobfeed_run"}
     assert owned(declared, history) == owned(migrated, history)
     assert len(owned(migrated, history)["columns"]) == 14
+    # So are the posting attachments (0024).
+    attachments = {"job_attachment"}
+    assert owned(declared, attachments) == owned(migrated, attachments)
+    assert len(owned(migrated, attachments)["columns"]) == 10
+    assert len(owned(migrated, attachments)["constraints"]) >= 5
     transport = [
         row
         for row in migrated["constraints"]
@@ -483,6 +491,21 @@ def test_export_carries_the_job_feed_tables_without_secret_or_client_state(
             read_failures={"no_description": 1},
         ),
     )
+    # A posting's attached file (0024) is the owner's record, so it is exported.
+    write(
+        intake,
+        insert(j.job_attachment).values(
+            posting_id="fixture-posting-7f3a",
+            ordinal=0,
+            file_name="brief.txt",
+            size_bytes=12,
+            kind="text",
+            status="read",
+            content="Example text",
+            content_digest="0" * 64,
+            recorded_at=now,
+        ),
+    )
     with open_unit_of_work(intake.ctx) as uow:
         for table in j.TABLES:
             assert uow.connection.execute(select(table)).first() is not None, table
@@ -498,6 +521,8 @@ def test_export_carries_the_job_feed_tables_without_secret_or_client_state(
         "leads.jobfeed_posting",
         "leads.jobfeed_account_choice",
     }
+    (attached,) = (r for r in rows if r["record_type"] == "leads.job_attachment")
+    assert attached["content"] == "Example text"
     (collector,) = (r for r in rows if r["record_type"] == "leads.jobfeed_connection")
     assert collector["connection_id"] == poll
     assert collector["organization_id"] == "fixture-org-7f3a"

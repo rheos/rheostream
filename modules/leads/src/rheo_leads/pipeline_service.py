@@ -9,7 +9,7 @@ from rheo_core.refs.resolver import UnitOfWork
 from sqlalchemy import insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from rheo_leads import followups
+from rheo_leads import followups, job_attachments
 from rheo_leads import pipeline_common as h
 from rheo_leads import pipeline_contracts as c
 from rheo_leads import pipeline_evidence as e
@@ -72,6 +72,11 @@ def get(ctx: WorkspaceContext, uow: UnitOfWork, m: c.RefInput) -> c.RecordOutput
         .one_or_none()
     )
     record["qualification"] = dict(assessment) if assessment else None
+    # The files attached to a job's posting, with the text of those that were
+    # read: client-written, so untrusted like the message field.
+    record["attachments"] = job_attachments.view(
+        job_attachments.for_opportunity(uow, record["id"])
+    )
     record["evidence_digest"] = h.evidence_digest(uow, record)
     record["transitions"] = [
         dict(r)

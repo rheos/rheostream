@@ -63,6 +63,45 @@ def test_the_run_history_holds_json_only_in_its_reason_tally() -> None:
     }
 
 
+def test_the_attachments_table_is_keyed_by_posting_with_closed_values() -> None:
+    """A posting's files: keyed by the posting and the file's place in its list,
+    with a closed kind and status, text only on a file that was read, and no column
+    that could hold a download address."""
+    table = j.job_attachment
+    assert t.metadata.tables["leads.job_attachment"] is table
+    assert table in j.TABLES
+    assert [c.name for c in table.primary_key.columns] == ["posting_id", "ordinal"]
+    assert not table.foreign_keys
+    assert sorted(table.columns.keys()) == [
+        "content",
+        "content_digest",
+        "file_name",
+        "kind",
+        "ordinal",
+        "posting_id",
+        "recorded_at",
+        "size_bytes",
+        "status",
+        "truncated",
+    ]
+    for column in table.columns:
+        assert not isinstance(column.type, JSON | JSONB), column
+    found = checks(table)
+    assert set(found) == {
+        "job_attachment_kind",
+        "job_attachment_status",
+        "job_attachment_content",
+        "job_attachment_ordinal",
+    }
+    for kind in j.ATTACHMENT_KINDS:
+        assert f"'{kind}'" in found["job_attachment_kind"]
+    for status in j.ATTACHMENT_STATUSES:
+        assert f"'{status}'" in found["job_attachment_status"]
+    assert (
+        "(status = 'read') = (content IS NOT NULL)" in (found["job_attachment_content"])
+    )
+
+
 def test_singletons_are_unique_and_true() -> None:
     for table in (j.jobfeed_connection, j.jobfeed_authorization):
         assert {"singleton"} in unique_columns(table)

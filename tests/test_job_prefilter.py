@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 from rheo_contracts.judgment import JudgmentFailed, JudgmentResult
 from rheo_core.runtime.judgment import JudgmentRunner
+from rheo_leads.job_attachments import HEADING, Attachment
 from rheo_leads.scoring import prefilter
 from rheo_leads.scoring.job import assess
 from rheo_leads.scoring.profile import ScoringPolicy
@@ -143,6 +144,8 @@ def test_workspace_policy_drives_questions_without_personal_defaults():
     )
     request = prefilter.request(established(), profile, "jev-latest")
     assert "exclusion_0" in request.questions and "goals" in request.questions
+    # A posting with no attachment has the state it always had.
+    assert set(request.state["posting"]) == {"title", "description", "pricing"}
     assert "fictional-platform" in request.questions["exclusion_0"].instructions
     assert request.state["candidate_policy"]["economics"] == profile.policy.economics
     bare = prefilter.request(
@@ -170,3 +173,17 @@ def test_missing_registered_adapter_falls_through_to_full_scorer():
         filter_runner=None,
     )
     assert result.score == 80 and len(full.calls) == 1
+
+
+def test_attached_files_reach_the_pre_filter_as_part_of_the_posting() -> None:
+    """#678: the pre-filter judges the brief too, labelled as the client's files;
+    the questions, and so the version a hold is released on, do not change."""
+    brief = Attachment(0, "brief.txt", 40, "text", "read", text="An example brief.")
+    plain = prefilter.request(established(), STORED, "jev-latest")
+    attached = prefilter.request(
+        established(attachments=(brief,)), STORED, "jev-latest"
+    )
+    block = attached.state["posting"]["attached_files"]
+    assert block.startswith(HEADING) and block.endswith("An example brief.")
+    assert attached.questions == plain.questions
+    assert prefilter.version_for(attached) == prefilter.version_for(plain)

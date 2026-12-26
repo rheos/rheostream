@@ -1,5 +1,9 @@
-"""Version-seventeen intake, pipeline, handoff, job feed, job scoring, review, proposal
+"""Version-eighteen intake, pipeline, handoff, job feed, job scoring, review, proposal
 and pricing snapshot; restore preserves identities.
+
+Format 18 adds ``job_attachment`` (0024): the files a client attached to a job
+posting, each with its name, size and kind, and the text of those that were read.
+It is the workspace's own content, exported whole. It never held a download link.
 
 Format 17 carries the Job search preset's fifth version (0023, ``saved``) and the
 job mappings' fourth version; its tables are format 16's.

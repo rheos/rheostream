@@ -31,7 +31,7 @@ pytestmark = [
 ]
 REVISION = "0022_reopen_closed_jobs"
 # The package head the upgrade moves to; 0023 follows this file's revision.
-HEAD = "0023_saved_jobs"
+HEAD = "0024_job_attachments"
 PREVIOUS = "0021_stated_price"
 PRESET = h.JOBSEARCH_PRESET_ID
 REOPEN = sorted(
@@ -70,7 +70,7 @@ def test_a_populated_0021_moves_to_preset_v4_with_the_reopen_moves(
     assert move(intake, cards(intake)["Passed posting"], "passed").ok
     with open_unit_of_work(intake.ctx) as uow:
         undone = rewind_leads(uow.connection, PREVIOUS)
-        assert undone == (HEAD, REVISION)
+        assert undone == (HEAD, "0023_saved_jobs", REVISION)
         uow.connection.execute(
             delete(module_schema_version).where(
                 module_schema_version.c.module_id == "leads",

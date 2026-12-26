@@ -1372,6 +1372,10 @@ def _undo_0020(connection: Any) -> None:
     )
 
 
+def _undo_0024(connection: Any) -> None:
+    connection.execute(text("DROP TABLE leads.job_attachment"))
+
+
 def _undo_0023(connection: Any) -> None:
     """Back to the Job search preset's version 4 and each job mapping's previous
     version: what 0023 added is removed, and what it moved is moved back."""
@@ -1668,6 +1672,7 @@ def _undo_0005(connection: Any) -> None:
 # Newest first. Each step undoes one frozen Leads migration on a disposable
 # workspace that started at head, so a test can rebuild an exact predecessor.
 LEADS_REVISIONS = (
+    ("0024_job_attachments", _undo_0024),
     ("0023_saved_jobs", _undo_0023),
     ("0022_reopen_closed_jobs", _undo_0022),
     ("0021_stated_price", _undo_0021),
@@ -1918,6 +1923,7 @@ def test_attach_by_field_survives_frozen_upgrade(intake: Intake) -> None:
     setup(intake)
     with open_unit_of_work(intake.ctx) as uow:
         assert rewind_leads(uow.connection, "0007_jobsearch_preset") == (
+            "0024_job_attachments",
             "0023_saved_jobs",
             "0022_reopen_closed_jobs",
             "0021_stated_price",

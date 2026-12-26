@@ -84,7 +84,7 @@ from sqlalchemy import and_, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import StatementError
 
-from rheo_leads import model_calls
+from rheo_leads import job_attachments, model_calls
 from rheo_leads import pipeline_common as h
 from rheo_leads.references import ref
 from rheo_leads.scoring import prefilter, tier2
@@ -208,6 +208,7 @@ class Claimed:
     evidence_digest: str
     observation_refs: tuple[str, ...]
     promoted: bool = False
+    attachments: tuple[job_attachments.Attachment, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -330,6 +331,13 @@ def input_digest(title: str, fields: Mapping[str, str], cap: int) -> str:
         # Likewise a job the owner saved: it is scored again past tier 1, and only
         # saved jobs' fingerprints move.
         facts["saved"] = True
+    attached = fields.get(job_attachments.FINGERPRINT_FIELD)
+    if attached:
+        # Likewise the text of attached files that were read (#678): only a job
+        # that has such text carries the key, so every other job's fingerprint is
+        # byte for byte what it was and a deploy requeues nothing. Attachments
+        # arrive with a posting's first description and never change after it.
+        facts["attachments"] = attached
     canonical = json.dumps(facts, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canonical.encode()).hexdigest()
 
@@ -351,7 +359,9 @@ def _open_jobs() -> Any:
 
 
 def read_fields(uow: UnitOfWork, ids: list[UUID]) -> dict[UUID, dict[str, str]]:
-    """The scoring inputs of these opportunities, by target."""
+    """The scoring inputs of these opportunities, by target, and for a job with
+    read attachment text that text's digest under
+    :data:`~rheo_leads.job_attachments.FINGERPRINT_FIELD`."""
     state = p.opportunity_field_state
     found: dict[UUID, dict[str, str]] = {i: {} for i in ids}
     if not ids:
@@ -366,6 +376,8 @@ def read_fields(uow: UnitOfWork, ids: list[UUID]) -> dict[UUID, dict[str, str]]:
     ):
         if r.value_text is not None:
             found[r.opportunity_id][r.target] = r.value_text
+    for identifier, digest in job_attachments.fingerprints(uow, ids).items():
+        found[identifier][job_attachments.FINGERPRINT_FIELD] = digest
     return found
 
 
@@ -537,6 +549,7 @@ def claim(uow: UnitOfWork, *, now: datetime, window: timedelta) -> Claimed | Non
         evidence_digest=h.evidence_digest(uow, record),
         observation_refs=tuple(ref("observation", i) for i in observations),
         promoted=promoted(uow, record["id"]),
+        attachments=job_attachments.for_opportunity(uow, record["id"]),
     )
 
 
@@ -1053,7 +1066,7 @@ def _sweep(
             short.commit()
         if claimed is None:
             break
-        job = JobFacts.from_fields(claimed.title, claimed.fields)
+        job = JobFacts.from_fields(claimed.title, claimed.fields, claimed.attachments)
         token.checkpoint(force=True)
         outcome = assess(
             job,

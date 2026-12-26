@@ -40,8 +40,9 @@ from rheo_core.exports.artifact import (
     read_archive,
 )
 from rheo_core.storage.routing import open_unit_of_work
-from rheo_leads import MANIFEST
+from rheo_leads import MANIFEST, job_attachments
 from rheo_leads.export import export_records, import_records
+from rheo_leads.job_attachments import Attachment
 from rheo_leads.storage import jobfeed as j
 from rheo_leads.storage import pipeline as p
 from rheo_leads.storage import tables as t
@@ -85,10 +86,17 @@ CLIENT_COLUMNS = (
     "registration_token_ref",
 )
 OMITTED = ("token_ref", "run_claimed_at", "not_before", *CLIENT_COLUMNS)
+ATTACHED = (
+    Attachment(0, "storefront.jpg", 2_900_000, "image", "not_text"),
+    Attachment(
+        1, "brief.txt", 57, "text", "read", text="Example brief: a five-page site."
+    ),
+)
 REPORT = {"fetched": 11, "imported": 7, "skipped_dup": 2, "pages": 3}
 KEPT_TABLES = (
     j.jobfeed_posting,
     j.jobfeed_account_choice,
+    j.job_attachment,
     p.opportunity,
     p.opportunity_observation,
     p.opportunity_field_state,
@@ -103,7 +111,7 @@ KEPT_TABLES = (
 def populate(i: Intake, server: FakeAuthorizationServer) -> ConnectedCollector:
     """A connected collector with a stored client secret and registration token,
     account choices, report counts, a run claim, a backoff, a collected posting with
-    its dedupe row, and a pending reconnect."""
+    its dedupe row and its two attached files, and a pending reconnect."""
     c = connected_collector(
         i,
         server,
@@ -140,6 +148,9 @@ def populate(i: Intake, server: FakeAuthorizationServer) -> ConnectedCollector:
                 first_delivered_at=now,
                 last_delivered_at=now,
             )
+        )
+        job_attachments.replace_for_posting(
+            uow, posting_id=POSTING, attachments=ATTACHED, now=now
         )
         uow.commit()
     # A reconnect in flight: the pending row holds a PKCE verifier and the client.
@@ -233,15 +244,15 @@ def test_populated_round_trip_carries_no_secret_and_needs_a_reconnect(
         for r in (c.token_ref, before.client_secret_ref, before.registration_token_ref)
     }
     assert all(f.is_file() for f in original_files)
-    assert MANIFEST.export.format_version == 17
+    assert MANIFEST.export.format_version == 18
 
     artifact = export_workspace(intake)
     entries, text = archive_text(artifact)
     manifest = json.loads(entries["manifest.json"])
     (leads,) = (m for m in manifest["modules"] if m["module_id"] == "leads")
-    assert leads["export_format_version"] == 17
+    assert leads["export_format_version"] == 18
     rows = leads_rows(entries)
-    # The archived rows are the format-17 shape, valid against its schema.
+    # The archived rows are the format-18 shape, valid against its schema.
     assert _validated_module_rows(MANIFEST, rows, "leads") == rows
     by_type: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
@@ -258,6 +269,14 @@ def test_populated_round_trip_carries_no_secret_and_needs_a_reconnect(
         ORG_ONE,
         ORG_TWO,
     }
+    # The posting's attached files travel with it, the read one with its text.
+    assert [
+        (r["file_name"], r["kind"], r["status"], r["content"], r["size_bytes"])
+        for r in sorted(by_type["leads.job_attachment"], key=lambda r: r["ordinal"])
+    ] == [
+        ("storefront.jpg", "image", "not_text", None, 2_900_000),
+        ("brief.txt", "text", "read", "Example brief: a five-page site.", 57),
+    ]
     assert "leads.jobfeed_authorization" not in by_type
     for column in OMITTED:
         assert column not in collector, column
@@ -326,12 +345,14 @@ def test_a_format_six_row_set_restores_with_empty_job_feed_tables(
 ) -> None:
     """Format 6 carried every table but the four job feed ones (a poll connection
     included), so its rows are format 7's rows without them; the importer accepts
-    them and leaves the job feed tables empty."""
+    them and leaves the job feed tables empty. The attachments table (format 18)
+    is as absent from it, and as empty after."""
     c = populate(intake, served)
     rows = [
         row
         for row in exported(c.owner)
         if not str(row["record_type"]).startswith("leads.jobfeed_")
+        and row["record_type"] != "leads.job_attachment"
     ]
     serialized = _validated_module_rows(MANIFEST, rows, "leads")
     other = make_workspace()
