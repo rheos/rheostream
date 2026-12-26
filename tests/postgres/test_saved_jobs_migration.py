@@ -26,7 +26,7 @@ from postgres.test_module_upgrade import upgrade
 
 pytestmark = pytest.mark.postgres
 REVISION = "0023_saved_jobs"
-HEAD = REVISION
+HEAD = "0024_job_attachments"
 PREVIOUS = "0022_reopen_closed_jobs"
 FIELD = "ext.jobsearch.saved"
 
@@ -86,7 +86,7 @@ def test_a_populated_0022_moves_to_preset_v5_and_the_next_mapping(
     setup(intake)
     job_pipeline(intake)
     capture(intake, "job", {"subject": "Example job", "posting_id": "~0296"})
-    assert rewound(intake) == (HEAD,)
+    assert rewound(intake) == (HEAD, REVISION)
     feed = at_v2(intake, "job_feed", "poll")
     pasted = at_v2(intake, "job_paste", "manual")
     with open_unit_of_work(intake.ctx) as uow:

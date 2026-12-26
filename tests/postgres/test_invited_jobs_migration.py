@@ -28,7 +28,7 @@ from postgres.test_module_upgrade import upgrade
 pytestmark = pytest.mark.postgres
 REVISION = "0018_invited_jobs"
 # The package head the upgrade moves to; 0020 to 0023 follow this file's revision.
-HEAD = "0023_saved_jobs"
+HEAD = "0024_job_attachments"
 PREVIOUS = "0017_proposal_separate_answers"
 FIELD = "ext.jobsearch.invited"
 PRESET = h.JOBSEARCH_PRESET_ID
@@ -114,6 +114,7 @@ def test_a_populated_0017_gets_preset_v2_and_mapping_v2(intake: Intake) -> None:
         undone = rewind_leads(uow.connection, PREVIOUS)
         assert undone == (
             HEAD,
+            "0023_saved_jobs",
             "0022_reopen_closed_jobs",
             "0021_stated_price",
             "0020_current_handoff",

@@ -7,6 +7,8 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from rheo_leads import job_attachments
+from rheo_leads.job_attachments import Attachment
 from rheo_leads.proposals import gate, prompts
 from rheo_leads.proposals.pipeline import (
     STAGES,
@@ -773,6 +775,32 @@ def test_a_draft_runs_every_stage_and_seeds_the_postings_own_questions() -> None
     )
     # The posting sits after every rule, introduced as untrusted data.
     assert draft_task.index(prompts.POSTING_INTRO) > draft_task.index("WRITING QUALITY")
+
+
+def test_attached_text_reaches_every_stage_that_reads_the_posting() -> None:
+    """#678: the analysis and the draft read the client's attached brief after the
+    description, inside the untrusted posting section, never among the rules."""
+    brief = Attachment(0, "brief.txt", 60, "text", "read", text="Brief-marker-4e1c.")
+    image = Attachment(1, "storefront.jpg", 2_900_000, "image", "not_text")
+    script = Script(analysis=[ANALYSIS], draft=[{"text": LETTER}], gate=[CLAIMS_OK])
+    job = JobInput(
+        title=JOB.title,
+        description=JOB.description,
+        attached=job_attachments.prompt_block((brief, image)),
+    )
+    run(script, job)
+    tasks = dict(script.calls)
+    for role in ("analysis", "draft"):
+        task = tasks[role]
+        assert task.index(job_attachments.HEADING) > task.index(prompts.POSTING_INTRO)
+        assert task.index(job_attachments.HEADING) > task.index(JOB.description)
+        assert "Brief-marker-4e1c." in task
+        assert '- "storefront.jpg" (image, 2.9 MB): not read' in task
+    assert "the text of any file the client attached" in prompts.POSTING_INTRO
+    # A job with no attachment is prompted as before.
+    bare = Script(analysis=[ANALYSIS], draft=[{"text": LETTER}], gate=[CLAIMS_OK])
+    run(bare)
+    assert job_attachments.HEADING not in dict(bare.calls)["draft"]
 
 
 def test_by_default_the_letter_answers_the_questions_itself() -> None:

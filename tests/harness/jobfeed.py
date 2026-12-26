@@ -513,6 +513,7 @@ def configure_connector(
     client_name: str = CLIENT_NAME,
     routing_host: str = ROUTING_HOST,
     job_hosts: str | None = None,
+    attachment_hosts: str | None = None,
     redirect: str = "identity",
     loopback_port: int | None = None,
 ) -> None:
@@ -521,6 +522,8 @@ def configure_connector(
     package default port.
     ``job_hosts`` (comma-separated) configures the collector's job hosts; left
     ``None`` they stay unset, so a run stops before its claim.
+    ``attachment_hosts`` (comma-separated) configures the hosts attachments may be
+    downloaded from; left ``None`` none is, so no attachment is ever fetched.
 
     Call it after the intake fixture has installed its isolated settings registry:
     the environment layer checks ``RHEO__`` variables against its own registry
@@ -551,6 +554,10 @@ def configure_connector(
         monkeypatch.delenv("RHEO__leads__jobfeed__job_hosts", raising=False)
     else:
         monkeypatch.setenv("RHEO__leads__jobfeed__job_hosts", job_hosts)
+    if attachment_hosts is None:
+        monkeypatch.delenv("RHEO__leads__jobfeed__attachment_hosts", raising=False)
+    else:
+        monkeypatch.setenv("RHEO__leads__jobfeed__attachment_hosts", attachment_hosts)
     if identity_path is None:
         monkeypatch.delenv("RHEO__routing__identity__path", raising=False)
     else:
@@ -976,14 +983,62 @@ def feed_page(
     return document
 
 
-def detail_document(description: str = FEED_DESCRIPTION) -> dict[str, object]:
-    """A successful ``find_jobs get`` answer carrying the full description and the
-    live client record."""
+FILE_HOST = "files.example.com"
+"""The host the fake provider's attachment download addresses point at."""
+FILE_SIGNATURE = "signature-marker-5b7d2e90-1c4f-4a68-93be-d07a6f2c8e15"
+"""Stands in for the short-lived credential a download address carries: it must
+never reach a stored row, a log line or a prompt."""
+BRIEF_TEXT = (
+    "Example brief for a fictional bakery site.\n"
+    "Deliverable one: a five-page site with an order form.\n"
+    "Deliverable two: a short looping banner for the home page."
+)
+
+
+def file_link(path: str, host: str = FILE_HOST) -> str:
+    """A download address as a detail read lists one: ``https`` on the file host
+    with a signed query."""
+    return f"https://{host}/files/{path}?X-Example-Signature={FILE_SIGNATURE}"
+
+
+def attachment_entry(
+    name: str, size: int, path: str | None = None, *, host: str = FILE_HOST
+) -> dict[str, object]:
+    """One entry of a detail read's ``attachments`` list."""
     return {
+        "fileName": name,
+        "fileSize": size,
+        "id": f"file-{path or name}",
+        "link": file_link(path or name, host),
+    }
+
+
+def text_file(text: str = BRIEF_TEXT, *, content_type: str = "text/plain") -> Responder:
+    """The file host's answer for a text file."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={"Content-Type": content_type}, content=text.encode("utf-8")
+        )
+
+    return respond
+
+
+def detail_document(
+    description: str = FEED_DESCRIPTION,
+    *,
+    attachments: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    """A successful ``find_jobs get`` answer carrying the full description and the
+    live client record, and the posting's ``attachments`` when given."""
+    document: dict[str, object] = {
         "status": "ok",
         "data": {"marketplaceJobPosting": {"content": {"description": description}}},
         "client_record": {"spend_total": "$3,100.00", "hire_rate_percent": 40},
     }
+    if attachments is not None:
+        document["attachments"] = attachments
+    return document
 
 
 def rate_limited_tool() -> Responder:
@@ -1041,6 +1096,19 @@ class FakeMcpServer:
     """With a prefix, tools are named with it: a ``tools/call`` of any other name
     gets the plain-text 400 a live provider sends, and a prefixed one is answered
     (and scripted, held and counted) under its name without the prefix."""
+    files: dict[str, Responder] = field(default_factory=dict)
+    """The file host's answers by URL path (``/files/<name>``); any other path is
+    a 404. Requests to it are kept in ``file_requests``, not in ``requests``."""
+    file_requests: list[httpx.Request] = field(default_factory=list)
+
+    def handle_file(self, request: httpx.Request) -> httpx.Response:
+        self.file_requests.append(request)
+        responder = self.files.get(request.url.path)
+        return httpx.Response(404) if responder is None else responder(request)
+
+    def file_paths(self) -> list[str]:
+        """Every file request's path, in arrival order."""
+        return [request.url.path for request in self.file_requests]
 
     def find_jobs_calls(self) -> list[tuple[str, dict[str, Any]]]:
         """Every ``find_jobs`` request's ``(action, params)``, in arrival order."""
@@ -1158,13 +1226,16 @@ def combined(
     authorization: FakeAuthorizationServer, mcp: FakeMcpServer
 ) -> httpx.MockTransport:
     """One transport for both fakes: a request to the resource URL that carries an
-    ``Authorization`` header goes to the MCP server, everything else to the
-    authorization server (whose unauthenticated probe answers 401)."""
+    ``Authorization`` header goes to the MCP server, one to the file host to the MCP
+    server's files, everything else to the authorization server (whose
+    unauthenticated probe answers 401)."""
 
     def handle(request: httpx.Request) -> httpx.Response:
         url = str(request.url.copy_with(query=None))
         if url == mcp.resource_url and "authorization" in request.headers:
             return mcp.handle(request)
+        if request.url.host == FILE_HOST:
+            return mcp.handle_file(request)
         return authorization.handle(request)
 
     return httpx.MockTransport(handle)

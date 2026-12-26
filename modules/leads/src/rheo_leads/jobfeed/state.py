@@ -18,6 +18,7 @@ from rheo_core.work.schedules import ensure_module_schedule
 from sqlalchemy import Connection, Text, any_, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import ARRAY, array, insert
 
+from rheo_leads import job_attachments
 from rheo_leads.intake.accept import health_write
 from rheo_leads.jobfeed.normalize import EVENT_ID_SEPARATOR
 from rheo_leads.pipeline_common import lock
@@ -159,6 +160,9 @@ def forget_posting(
 
     The row is derived from content an erasure removes. Delivery receipts are left
     alone: their event ids keep the posting's sequence from ever restarting.
+
+    The posting's attachment rows go too, whichever connection is named: they are
+    the client's own content, read with the delivery that is being erased.
     """
     statement = delete(j.jobfeed_posting).where(
         j.jobfeed_posting.c.posting_id == posting_id
@@ -166,6 +170,7 @@ def forget_posting(
     if connection_id is not None:
         statement = statement.where(j.jobfeed_posting.c.connection_id == connection_id)
     uow.connection.execute(statement)
+    job_attachments.forget_posting(uow, posting_id=posting_id)
 
 
 @dataclass(frozen=True)

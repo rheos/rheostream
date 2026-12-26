@@ -23,7 +23,7 @@ from rheo_core.work.backoff import backoff_for
 from rheo_core.work.cancellation import CancellationToken
 from sqlalchemy import and_, func, or_, select, update
 
-from rheo_leads import model_calls
+from rheo_leads import job_attachments, model_calls
 from rheo_leads.participant_text import unwrapped
 from rheo_leads.proposals import job as drafting
 from rheo_leads.proposals import milestones, pricing, prompts
@@ -48,6 +48,7 @@ class PriceClaim:
     mode: str | None
     # The unit of a per-unit ask, from the last draft's analysis; "" when none.
     per_unit: str = ""
+    attachments: tuple[job_attachments.Attachment, ...] = ()
 
 
 def _claimable(now: datetime) -> Any:
@@ -111,6 +112,7 @@ def claim(uow: Any, *, now: datetime, window: timedelta) -> PriceClaim | None:
         fields=drafting._fields(uow, row["opportunity_id"]),
         mode=row["mode"],
         per_unit=_per_unit(uow, row["opportunity_id"]),
+        attachments=job_attachments.for_opportunity(uow, row["opportunity_id"]),
     )
 
 
@@ -276,7 +278,7 @@ def price_one(
             milestones.task(
                 policy,
                 title=claimed.title,
-                description=description,
+                description=job_attachments.appended(description, claimed.attachments),
                 budget_min=fields.get(EXTENSION + "budget_min"),
                 budget_max=fields.get(EXTENSION + "budget_max"),
                 per_unit=claimed.per_unit,

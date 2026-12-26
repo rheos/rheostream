@@ -42,7 +42,10 @@ one or two pages of jobs saved and then removed, flagged not saved, refresh only
 the searches, paced and capped at 80 raw rows, with the capability re-read in a
 short unit between pages (read off, the run stops and writes nothing more); the
 overlapping sightings merged into one per posting, invited jobs first; the detail
-reads, where a failed or omitted read downgrades its sighting. An invited job is
+reads, where a failed or omitted read downgrades its sighting, each successful one
+followed at once by the reads of the small text files it lists as attachments
+(:mod:`rheo_leads.jobfeed.attachments`; a file that is not read is recorded under
+an ``attachment:<code>`` reason and changes nothing else). An invited job is
 delivered whatever its competition and even without its detail. When every search
 page call failed and no invitation or saved job was listed, the run ends as an
 upstream failure with the backoff; a failed listing, a later failure, a failed or
@@ -91,6 +94,7 @@ from rheo_core.storage.routing import open_unit_of_work
 from rheo_core.work.cancellation import CancellationToken, JobCancelled, JobLeaseLost
 
 from rheo_leads.intake.accept import health_write
+from rheo_leads.jobfeed import attachments as attached
 from rheo_leads.jobfeed import dependencies
 from rheo_leads.jobfeed.collect import (
     INVITATIONS_MORE,
@@ -156,6 +160,7 @@ JOB_HOSTS_KEY: Final = "leads.jobfeed.job_hosts"
 TOOL_PREFIX_KEY: Final = "leads.jobfeed.tool_prefix"
 PRESETS_KEY: Final = "leads.jobfeed.presets"
 LIST_TOOLS_KEY: Final = "leads.jobfeed.list_tools"
+ATTACHMENT_HOSTS_KEY: Final = "leads.jobfeed.attachment_hosts"
 TOOLS_LOG: Final = "jobfeed_tools outcome=%s pages=%d count=%d skipped=%d tools=%s"
 INTERNAL_ERROR: Final = "internal_error"
 INTERNAL_ERROR_LOG: Final = "jobfeed_internal_error %s"
@@ -266,9 +271,17 @@ def select_organization(accounts: Sequence[Account], stored: str | None) -> str 
 
 
 def collect_phase(
-    upstream: Upstream, run: _Run, organization_id: str
+    upstream: Upstream,
+    run: _Run,
+    organization_id: str,
+    *,
+    files: attached.Reader | None = None,
 ) -> Collected | Outcome | None:
     """Collection as ``organization_id`` on the open session (module docstring).
+
+    ``files`` reads the attachments each successful detail read lists
+    (:mod:`rheo_leads.jobfeed.attachments`); why a text file was not read joins
+    the run's reasons, and never makes the run partial.
 
     Returns what to deliver; the backoff outcome when no page call succeeded and
     one failed; ``None`` when the capability was read off between pages, and the
@@ -322,8 +335,11 @@ def collect_phase(
         job_hosts,
         deadline=run.deadline,
         known=_described_before(run, [s.posting.posting_id for s in merged]),
+        attachments=files,
     )
     reasons = dict(details.reasons)
+    if files is not None:
+        reasons.update(files.reasons)
     if invites.failure is not None:
         reasons[invitation_reason(invites.failure)] = 1
     if invites.more:
@@ -463,7 +479,20 @@ def session_phase(
                 _log_tools(upstream.list_tools())
             selection = _select(run, upstream.list_accounts())
             if isinstance(selection, str):
-                collected = collect_phase(upstream, run, selection)
+                collected = collect_phase(
+                    upstream,
+                    run,
+                    selection,
+                    files=attached.Reader(
+                        hosts=resolve().get_list(ATTACHMENT_HOSTS_KEY),
+                        fetch=attached.egress_fetch(
+                            deps.transport, deps.resolver, deps.clock
+                        ),
+                        token=token,
+                        deadline=run.deadline,
+                        clock=deps.clock,
+                    ),
+                )
     except (UpstreamFailure, RunCut) as error:
         stopped = error
     # Every write happens outside the except block, so nothing upstream is

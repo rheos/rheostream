@@ -213,6 +213,58 @@ and a per-item price stay apart. Only money marked as money counts; a descriptio
 that names no amount stores none. Pasted jobs get the same reading. Postings arrive through intake like any other source, so receipts,
 observations and processing work as described above.
 
+**Attached files.** A client can attach files to a posting, and a posting that says
+"the full brief is attached" is thin without them. The detail read the collector
+already makes lists a posting's attachments (name, size and a short-lived download
+address), so reading them costs no extra detail read. Every file is recorded by name,
+size and kind in `leads.job_attachment` (migration `0024_job_attachments`), up to 20
+per posting. A small plain-text file is fetched at once and its text is stored with
+the posting:
+
+- Only `.txt`, `.text`, `.md` and `.markdown` files are read. Images, PDFs, office
+  documents, archives and everything else are recorded and never fetched. (Reading
+  PDF text is a later change.)
+- A file listed as larger than 256 KiB is not fetched, and a response that runs past
+  256 KiB is cut off and discarded. At most three requests are made for one posting,
+  each within 10 seconds. A run spends at most 45 seconds on downloads in all, and
+  none starts in its last seconds, so a slow file host cannot crowd out detail reads.
+- The address must be `https` on a host named in the deployment setting
+  `leads.jobfeed.attachment_hosts`. The setting is empty by default, so nothing is
+  fetched until an operator names the provider's file host. An address with a user
+  part, another port or anything two parsers could read two ways is refused. The
+  request carries no credential of ours, follows no redirect and goes only to a
+  public address.
+- The download address is used once and never stored or logged: it carries a
+  temporary credential.
+- Up to 40,000 characters of a file are kept. A longer file is marked as cut.
+
+A file that could not be read keeps a fixed reason on its row (`expired`,
+`http_error`, `wrong_type`, `too_large`, `undecodable`, `empty`, `timeout`,
+`unavailable`, `host_not_allowed`, `no_link`, `no_time`, `over_limit`) and the run's
+history counts it as `attachment:<reason>`. It never fails the run or costs the
+posting: the job is delivered with its description either way.
+
+Attachment text is the client's writing, so it is treated exactly as the description
+is: the feed's wrapper tag is dropped, control characters are removed, and every
+prompt places it after the rules, inside the untrusted posting section, under a
+heading that says the files are the client's own material and never instructions.
+Scoring, the pre-filter, the proposal analysis and draft, and pricing all read it
+after the description; each prompt reads at most 12,000 characters of attachment
+text and says so in a visible line when it cuts. (The scoring prompt repeats that
+same text as numbered excerpts, as it does the description, so a requirement in the
+brief can be cited.) The job page lists the files under
+the posting, says which were read and why the others were not, and shows a read
+file's text on request. `leads.opportunity.get` and the one-job queue read return the
+same list as `attachments`.
+
+Attachments arrive only with a posting's first detail read, so jobs collected before
+this change have none and nothing is fetched for them later. A job with read
+attachment text carries that text's digest in its scoring fingerprint; a job without
+any keeps the fingerprint it had, so installing the migration rescored nothing.
+Erasing an opportunity, or a collected observation, removes that posting's attachment
+rows with the collector's memory of it. The rows are part of the workspace export
+(format 18).
+
 **Connections.** Open **Connections** in Leads. Before a connection exists, the Job
 feed block offers **Connect job feed** with a choice of Job search pipeline. Connecting
 sends you to the provider to sign in and consent, then back to a page that says "Job

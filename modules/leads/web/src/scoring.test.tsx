@@ -162,6 +162,18 @@ describe("the Scoring view's words", () => {
       "more saved jobs than one run reads",
     );
   });
+  it("names an attached file that was not read by its reason (#678)", () => {
+    expect(readFailureLabel("attachment:expired")).toBe(
+      "attached files not read: download refused",
+    );
+    expect(readFailureLabel("attachment:host_not_allowed")).toBe(
+      "attached files not read: reading attachments is not set up",
+    );
+    // A code added later still reads as words.
+    expect(readFailureLabel("attachment:some_new_code")).toBe(
+      "attached files not read: some new code",
+    );
+  });
   it("says what scoring is doing", () => {
     expect(statusLine(VIEW.status as Row, NOW).text).toBe(
       'Scoring "Example data pipeline" for 42s',

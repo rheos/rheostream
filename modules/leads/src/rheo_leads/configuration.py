@@ -52,6 +52,16 @@ JOBFEED_SETTINGS: Final = (
         explicit_per_workspace=False,
         default=(),
     ),
+    # The hosts a posting's attachments may be downloaded from, exactly as named
+    # (no wildcards). Empty, the default, means no attachment is ever fetched.
+    KeySpec(
+        key="leads.jobfeed.attachment_hosts",
+        type=ValueType.STR_LIST,
+        scope=Scope.DEPLOYMENT,
+        floor=None,
+        explicit_per_workspace=False,
+        default=(),
+    ),
     # Put in front of each tool name the collector calls, for a provider that
     # names its tools with a prefix. The run checks its shape.
     KeySpec(

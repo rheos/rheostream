@@ -9,6 +9,8 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from rheo_leads import job_attachments
+from rheo_leads.job_attachments import Attachment
 from rheo_leads.proposals import milestones, pricing, prompts
 from rheo_leads.proposals.pipeline import STAGES, AnswerUnusable, JobInput, generate
 from rheo_leads.proposals.profile import (
@@ -261,6 +263,25 @@ def run(
         job, prof or profile(), script, lambda *a: reports.append(a), today=TODAY
     )
     return result, reports
+
+
+def test_the_pricing_stage_of_a_draft_reads_the_attached_brief() -> None:
+    """#678: the schedule is broken out of the description and the client's
+    attached brief together, both inside the untrusted posting section."""
+    brief = Attachment(0, "brief.txt", 60, "text", "read", text="Brief-marker-7a2d.")
+    script = Script(analysis=ANALYSIS, milestones=SCHEDULE, draft=LETTER, gate=CLAIMS)
+    job = JobInput(
+        title=JOB.title,
+        description=JOB.description,
+        attached=job_attachments.prompt_block((brief,)),
+    )
+    run(script, job)
+    task = dict(script.calls)["milestones"]
+    assert task.index("untrusted source material") < task.index(JOB.description)
+    assert task.index(JOB.description) < task.index(job_attachments.HEADING)
+    assert "Brief-marker-7a2d." in task
+    assert "the text of any file the client attached" in milestones.POSTING_INTRO
+    assert job_attachments.appended("d", ()) == "d"
 
 
 def test_a_quote_ask_is_priced_before_drafting_and_the_draft_gets_the_figures() -> None:

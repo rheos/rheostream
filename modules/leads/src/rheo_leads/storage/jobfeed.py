@@ -7,9 +7,14 @@ workspace. ``token_ref``, ``client_secret_ref`` and ``registration_token_ref`` a
 secret-store references, never secret values. The pending authorization's
 ``connection_id`` has no foreign key: a first connect allocates it before the
 connection row exists.
+
+``job_attachment`` is the one table here that holds a client's own words: the text of
+a posting's small text attachments, and for every attachment its name, size and
+kind (migration 0024). It never holds a download link.
 """
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Column,
@@ -189,10 +194,74 @@ jobfeed_run = Table(
     ),
 )
 Index("jobfeed_run_finished", jobfeed_run.c.finished_at)
+ATTACHMENT_KINDS = (
+    "text",
+    "image",
+    "pdf",
+    "document",
+    "spreadsheet",
+    "presentation",
+    "audio",
+    "video",
+    "archive",
+    "other",
+)
+ATTACHMENT_STATUSES = (
+    "read",
+    "not_text",
+    "too_large",
+    "over_limit",
+    "no_link",
+    "host_not_allowed",
+    "no_time",
+    "expired",
+    "http_error",
+    "wrong_type",
+    "undecodable",
+    "empty",
+    "timeout",
+    "unavailable",
+)
+
+
+def _closed(values: tuple[str, ...]) -> str:
+    return "(" + ",".join(f"'{value}'" for value in values) + ")"
+
+
+# The files a client attached to a posting, as the posting's one detail read listed
+# them (migration 0024), keyed by the posting's id and the file's place in that
+# list. ``content`` is the text of a file that was read (``status`` ``read``) and
+# null otherwise; ``content_digest`` is its SHA-256, which the scoring fingerprint
+# reads without loading the text. Client-written, so untrusted like a description.
+job_attachment = Table(
+    "job_attachment",
+    metadata,
+    Column("posting_id", Text, primary_key=True),
+    Column("ordinal", Integer, primary_key=True),
+    _text("file_name"),
+    Column("size_bytes", BigInteger, nullable=True),
+    _text("kind"),
+    _text("status"),
+    _text("content", nullable=True),
+    _text("content_digest", nullable=True),
+    Column("truncated", Boolean, nullable=False, server_default="false"),
+    _time("recorded_at"),
+    CheckConstraint(f"kind IN {_closed(ATTACHMENT_KINDS)}", name="job_attachment_kind"),
+    CheckConstraint(
+        f"status IN {_closed(ATTACHMENT_STATUSES)}", name="job_attachment_status"
+    ),
+    CheckConstraint(
+        "(status = 'read') = (content IS NOT NULL)"
+        " AND (content IS NULL) = (content_digest IS NULL)",
+        name="job_attachment_content",
+    ),
+    CheckConstraint("ordinal >= 0", name="job_attachment_ordinal"),
+)
 TABLES = (
     jobfeed_connection,
     jobfeed_authorization,
     jobfeed_posting,
     jobfeed_account_choice,
     jobfeed_run,
+    job_attachment,
 )

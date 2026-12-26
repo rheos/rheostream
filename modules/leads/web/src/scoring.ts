@@ -54,7 +54,27 @@ const READ_FAILURES: Record<string, string> = {
 };
 const INVITATIONS = "invitations:";
 const SAVED = "saved:";
+const ATTACHMENT = "attachment:";
+/** Why a posting's attached text file was not read (it never fails a run). */
+const ATTACHMENTS: Record<string, string> = {
+  too_large: "too large",
+  over_limit: "more than one posting's limit",
+  no_link: "no download address",
+  host_not_allowed: "reading attachments is not set up",
+  no_time: "run out of time",
+  expired: "download refused",
+  http_error: "download failed",
+  wrong_type: "not a text file",
+  undecodable: "not readable text",
+  empty: "empty file",
+  timeout: "download timed out",
+  unavailable: "download failed",
+};
 export function readFailureLabel(code: string): string {
+  if (code.startsWith(ATTACHMENT)) {
+    const reason = code.slice(ATTACHMENT.length);
+    return `attached files not read: ${ATTACHMENTS[reason] ?? reason.replaceAll("_", " ")}`;
+  }
   if (code.startsWith(INVITATIONS)) {
     return `invitations not listed: ${readFailureLabel(code.slice(INVITATIONS.length))}`;
   }

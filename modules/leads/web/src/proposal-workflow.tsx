@@ -41,6 +41,7 @@ import {
   type SectionView,
   type StageId,
 } from "./proposal";
+import { attachmentSummary, type AttachmentView } from "./attachments";
 import { InfoTip } from "./info-tip";
 import { CopyButton } from "./queue-view";
 import styles from "./proposal.module.css";
@@ -55,6 +56,8 @@ export interface WorkflowProps {
   proposal: Row;
   /** The posting text the job holds now. */
   posting: string;
+  /** The files attached to the posting (``attachmentsOf``); none by default. */
+  attachments?: AttachmentView[];
   /** The paste-the-full-posting form, rendered by the screen. */
   paste?: ReactNode;
   /** The shell's in-place refresh: fresh server data, no page load (#443). */
@@ -235,7 +238,11 @@ export function ProposalWorkflow(props: WorkflowProps) {
         aria-labelledby="stage-tab-posting"
         hidden={stage !== "posting"}
       >
-        <PostingPanel posting={props.posting} paste={props.paste} />
+        <PostingPanel
+          posting={props.posting}
+          attachments={props.attachments ?? []}
+          paste={props.paste}
+        />
       </div>
       <div
         className={styles.panel}
@@ -295,11 +302,52 @@ export function ProposalWorkflow(props: WorkflowProps) {
   );
 }
 
+/** The files the client attached: each one's name, kind, size and whether it
+ * was read, with a read file's text behind a disclosure. */
+function AttachmentList({ items }: { items: AttachmentView[] }) {
+  if (!items.length) return null;
+  return (
+    <section className={styles.attachments} aria-label="Attached files">
+      <p className={styles.attachmentsHead}>{attachmentSummary(items)}</p>
+      <ul className={styles.attachmentList}>
+        {items.map((item, index) => (
+          <li key={`${index}-${item.name}`} className={styles.attachment}>
+            <span className={styles.attachmentName}>{item.name}</span>
+            <span className={styles.attachmentMeta}>
+              {[item.kind, item.size].filter(Boolean).join(" · ")}
+            </span>
+            <span
+              className={item.read ? styles.attachmentRead : styles.attachmentUnread}
+            >
+              {item.state}
+            </span>
+            {item.read ? (
+              <details className={styles.attachmentText}>
+                <summary>
+                  Show the text<span className={styles.srOnly}> of {item.name}</span>
+                </summary>
+                <div className={styles.posting}>
+                  <div className={styles.postingText}>{item.text}</div>
+                  <div className={styles.postingCopy}>
+                    <CopyButton text={item.text} label={`Copy ${item.name}`} />
+                  </div>
+                </div>
+              </details>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function PostingPanel({
   posting,
+  attachments,
   paste,
 }: {
   posting: string;
+  attachments: AttachmentView[];
   paste?: ReactNode;
 }) {
   return (
@@ -316,6 +364,7 @@ function PostingPanel({
           No posting text yet. Paste the full posting below.
         </p>
       )}
+      <AttachmentList items={attachments} />
       {paste ? (
         <details className={styles.paste}>
           <summary>Paste the full posting</summary>

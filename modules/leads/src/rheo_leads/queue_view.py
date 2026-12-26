@@ -8,7 +8,8 @@ name, the stages it may move to next, and the closed stage a dismiss would move
 it to, with the open stage an undo would move it back to. Sorting by score (then
 fit) and hiding crowded postings happen here, before the limit, so the first page
 is the right one. Contact points, notes, draft bodies and full messages stay behind
-``leads.opportunity.get``.
+``leads.opportunity.get``. Read for one job (``ref``), an item also carries the whole
+posting and the files attached to it (:mod:`rheo_leads.job_attachments`).
 
 With ``held_only`` it is the review queue: Job search jobs the client filters hold
 back and nobody promoted, each with a ``hold`` list of the clauses that held it
@@ -30,6 +31,7 @@ from rheo_core.operations.refusals import OperationRefused
 from rheo_core.refs.resolver import UnitOfWork
 from sqlalchemy import Integer, and_, case, cast, exists, func, select
 
+from rheo_leads import job_attachments
 from rheo_leads import pipeline_common as h
 from rheo_leads import pipeline_contracts as c
 from rheo_leads.participant_text import unwrapped
@@ -320,8 +322,15 @@ def queue(ctx: WorkspaceContext, uow: UnitOfWork, m: QueueInput) -> c.ItemsOutpu
                 },
                 "preview": _preview(found.get("message"), PREVIEW_CHARS),
                 # The whole derived posting, only for the one job the detail reads.
+                # And the files attached to it (which were read, and their text):
+                # client-written, so untrusted like the description.
                 **(
-                    {"description": _description(found.get("message"))}
+                    {
+                        "description": _description(found.get("message")),
+                        "attachments": job_attachments.view(
+                            job_attachments.for_opportunity(uow, identifier)
+                        ),
+                    }
                     if m.ref is not None
                     else {}
                 ),

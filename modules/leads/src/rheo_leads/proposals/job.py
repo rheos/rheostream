@@ -66,7 +66,7 @@ from rheo_core.work.jobs import enqueue_job
 from sqlalchemy import and_, delete, exists, func, insert, or_, select, update
 from sqlalchemy.exc import StatementError
 
-from rheo_leads import model_calls
+from rheo_leads import job_attachments, model_calls
 from rheo_leads import pipeline_common as h
 from rheo_leads.participant_text import unwrapped
 from rheo_leads.proposals import prompts
@@ -166,6 +166,7 @@ class Claimed:
     # attempt count, so the count alone cannot tell two requests apart.
     requested_at: datetime
     priced: Priced = Priced()
+    attachments: tuple[job_attachments.Attachment, ...] = ()
 
 
 class _Deferred(Exception):
@@ -322,6 +323,7 @@ def claim(uow: UnitOfWork, *, now: datetime, window: timedelta) -> Claimed | Non
         separate_answers=row["separate_answers"],
         requested_at=row["requested_at"],
         priced=read_priced(uow, row["opportunity_id"]),
+        attachments=job_attachments.for_opportunity(uow, row["opportunity_id"]),
     )
 
 
@@ -591,6 +593,10 @@ def _job_input(claimed: Claimed) -> JobInput:
     return JobInput(
         title=claimed.title,
         description=unwrapped(fields.get("message", "")),
+        attached=job_attachments.prompt_block(claimed.attachments),
+        attached_text=job_attachments.excerpt_source(
+            claimed.attachments, budget=job_attachments.PROMPT_CHARS
+        ),
         platform=fields.get(EXTENSION + "platform") or "upwork",
         budget_min=fields.get(EXTENSION + "budget_min"),
         budget_max=fields.get(EXTENSION + "budget_max"),
